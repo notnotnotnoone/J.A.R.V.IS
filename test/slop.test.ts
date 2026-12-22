@@ -124,7 +124,7 @@ test('reports each banned word once, in the order of the list', () => {
 
 test('ignores banned words inside backticks and links', () => {
   assert.deepEqual(
-    checkSlop(reddit('Run `seamless` or visit https://example.com/seamless and [this seamless tool](https://example.com/robust).')),
+    checkSlop(reddit('Run `seamless` or visit https://example.com/seamless and [this tool](https://example.com/robust).')),
     [],
   );
 });
@@ -141,4 +141,45 @@ test('reports problems in the listed order', () => {
     'Open with a fact instead of a stock opener',
     `Cut it to 280 characters, it is ${body.length}`,
   ]);
+});
+
+test('checks the text of a link, which readers see', () => {
+  assert.deepEqual(checkSlop(reddit('[Our seamless tool!](https://x.dev/a)')),
+    ['Remove "seamless"', 'Remove the exclamation marks']);
+});
+
+test('sees an exclamation mark right after a link', () => {
+  assert.deepEqual(checkSlop(reddit('Try it at https://example.com!')), ['Remove the exclamation marks']);
+});
+
+test('flags every common form of the contrast', () => {
+  for (const body of [
+    'It isn’t just a router, it\'s a mindset.',
+    'It is not just for Node.js apps, it is for everything.',
+    'It is not just a router — it is a mindset.',
+    'It is not just a router\nbut also a cache.',
+  ]) {
+    assert.deepEqual(checkSlop(reddit(body)), ['Rewrite the "not just X, it is Y" sentence'], body);
+  }
+});
+
+test('leaves a plain sentence with a later "but" alone', () => {
+  assert.deepEqual(checkSlop(reddit('It is not just my laptop, I tried two others but saw the same drain.')), []);
+  assert.deepEqual(checkSlop(reddit('It is not just my laptop. Later, it is every laptop.')), []);
+});
+
+test('tells symbols from emoji', () => {
+  assert.deepEqual(checkSlop(reddit('Works on Windows™ © 2026, a ↔ b.')), []);
+  assert.deepEqual(checkSlop(reddit('Hello \u{1F1FA}\u{1F1F8}')), ['Remove the emoji']);
+  assert.deepEqual(checkSlop(reddit('Go ↔️')), ['Remove the emoji']);
+});
+
+test('does not treat C includes or page anchors as hashtags', () => {
+  assert.deepEqual(checkSlop(reddit('Add #include <new> and see docs/setup#install.')), []);
+});
+
+test('flags stock openers with a lead-in', () => {
+  for (const body of ["I'm so excited to announce v2.", '**Excited to announce** v2.']) {
+    assert.deepEqual(checkSlop(reddit(body)), ['Open with a fact instead of a stock opener'], body);
+  }
 });

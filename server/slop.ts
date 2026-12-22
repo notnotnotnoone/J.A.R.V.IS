@@ -9,11 +9,15 @@ const BANNED = [
   'streamline', 'the best part', "here's the thing", 'let that sink in', "in today's world",
 ] as const;
 
-const STOCK_OPENERS = [
-  'excited to announce', 'i built this because i was frustrated', 'ever wondered',
-] as const;
+const STOCK_OPENER = /^[*_#>\s]*(?:(?:i'm|we're|i am|we are)\s+(?:so\s+)?)?(?:excited to announce|i built this because i was frustrated|ever wondered)\b/;
 
-const NOT_JUST = /\bnot\s+just\b[^.!?\n]*?(?:,\s*(?:it(?:'s|\s+is)|that(?:'s|\s+is)|they(?:'re|\s+are))\b|\s+but\b)/;
+// "not just X, it is Y" and "not just X but also Y", within one sentence.
+const NOT_JUST = /(?:\bnot|n't)\s+just\s(?:(?![.!?](?:\s|$)|\n\s*\n)[\s\S]){1,120}?(?:[,;–—]\s*(?:it|that|they|this)(?:'s|'re|\s+is|\s+are)\b|\bbut\s+also\b)/;
+
+// Pictographs that are plain text unless a variation selector turns them into emoji.
+const EMOJI = /(?![©®™‼⁉↔-↪])\p{Extended_Pictographic}|[©®™‼⁉↔-↪]️|\p{Regional_Indicator}/u;
+
+const URL_PATTERN = /\b(?:https?:\/\/|www\.)[^\s<>]+/gi;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -23,13 +27,17 @@ function normalize(text: string): string {
   return text.replace(/[\u2018\u2019]/g, "'");
 }
 
+/** Punctuation that ends the sentence rather than the link. */
+function trailingPunctuation(url: string): string {
+  return /[.,;:!?)\]}*_'"]*$/.exec(url)![0];
+}
+
 function stripCodeAndLinks(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`\n]*`/g, ' ')
-    .replace(/!?\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\bhttps?:\/\/[^\s<>()]+/gi, ' ')
-    .replace(/\bwww\.[^\s<>()]+/gi, ' ');
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(URL_PATTERN, (url) => ` ${trailingPunctuation(url)}`);
 }
 
 function phrasePattern(phrase: string): RegExp {
@@ -38,10 +46,8 @@ function phrasePattern(phrase: string): RegExp {
 }
 
 function countXChars(body: string): number {
-  const shortened = body.replace(/\b(?:https?:\/\/|www\.)[^\s]+/gi, (url) => {
-    const trimmed = url.replace(/[.,;:!?)\]}]+$/, '');
-    return 'x'.repeat(23) + url.slice(trimmed.length);
-  });
+  const shortened = body.replace(/\r\n/g, '\n')
+    .replace(URL_PATTERN, (url) => 'x'.repeat(23) + trailingPunctuation(url));
   return shortened.length;
 }
 
@@ -64,14 +70,14 @@ export function checkSlop(input: { platform: Platform; title: string; body: stri
     }
   }
 
-  if (/\p{Extended_Pictographic}/u.test(clean)) problems.push('Remove the emoji');
+  if (EMOJI.test(clean)) problems.push('Remove the emoji');
   if (/!(?!important\b)(?!=)/i.test(clean)) problems.push('Remove the exclamation marks');
-  if (/#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*/u.test(clean)) problems.push('Remove the hashtags');
+  if (/(?<![\p{L}\p{N}_/&)#])#(?!include\b|define\b)[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*/u.test(clean)) problems.push('Remove the hashtags');
   if ((clean.match(/—/g)?.length ?? 0) > 1) problems.push('Use at most one em dash');
   if (NOT_JUST.test(lower)) problems.push('Rewrite the "not just X, it is Y" sentence');
 
   const bodyStart = stripCodeAndLinks(normalize(input.body)).trimStart().toLowerCase();
-  if (STOCK_OPENERS.some((opener) => bodyStart.startsWith(opener))) {
+  if (STOCK_OPENER.test(bodyStart)) {
     problems.push('Open with a fact instead of a stock opener');
   }
 
