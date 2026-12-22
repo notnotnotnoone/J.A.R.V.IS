@@ -1,0 +1,6 @@
+node_modules/
+data/
+jarvis.config.json
+.superpowers/
+.unforget-session.json
+.unforget.json
