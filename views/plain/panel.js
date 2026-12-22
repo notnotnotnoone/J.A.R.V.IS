@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
+import { xLength } from '/web/client.js';
 import { useField } from './field.js';
 
 const html = htm.bind(h);
@@ -247,11 +248,9 @@ function Replies({ replies }) {
   </dl>`;
 }
 
-function Drafting({ repo, campaign, actions, run }) {
-  const { job } = repo;
-  if (job?.status !== 'failed' || job.kind !== 'draft' || job.campaignId !== campaign.id) {
-    return html`<p>Claude is still on this</p>`;
-  }
+function Drafting({ campaign, actions, run }) {
+  const { job } = campaign;
+  if (job?.status !== 'failed') return html`<p>Claude is still on this</p>`;
   return html`
     <p class="alert">${job.error}</p>
     <div class="g"><button class="btn dark" onClick=${() => run(() => actions.draft(campaign.id))}>Try again</button></div>`;
@@ -300,7 +299,7 @@ function Ready({ state, campaign, post, connected, actions, run }) {
       <input id="subreddit" spellcheck=${false} ...${subreddit.props} />`}
     <label for="body">${hn ? 'First comment' : 'Body'}</label>
     <textarea id="body" rows=${reddit ? 8 : 4} ...${body.props}></textarea>
-    ${post.platform === 'x' && html`<p class="quiet count">${Array.from(body.text).length} / ${X_LIMIT}</p>`}
+    ${post.platform === 'x' && html`<p class="quiet count">${xLength(body.text)} / ${X_LIMIT}</p>`}
     ${post.note && html`<p class="quiet">${post.note}</p>`}
     ${post.cooldownUntil !== null && html`<p class="wait">${name} on cooldown until ${clock(post.cooldownUntil)}. Wait</p>`}
     <div class="g">

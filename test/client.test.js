@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connect } from '../web/client.js';
+import { countXChars } from '../server/slop.ts';
+import { connect, xLength } from '../web/client.js';
 
 class FakeEvents {
   static CLOSED = 2;
@@ -62,4 +63,12 @@ test('a listener that throws does not stop the others', async (t) => {
   await settle();
   assert.equal(calls, 1);
   assert.equal(errors.mock.callCount(), 1);
+});
+
+test('the page counts X characters the way the app does', () => {
+  const link = 'https://github.com/someone/a-long-repo-name';
+  assert.equal(xLength(`See ${link}.`), 28);
+  for (const text of ['', 'plain', `See ${link}.`, `(${link})\r\nwww.a.dev, done`, `${link} ${link}`, 'emoji \u{1F5A5}']) {
+    assert.equal(xLength(text), countXChars(text), text);
+  }
 });

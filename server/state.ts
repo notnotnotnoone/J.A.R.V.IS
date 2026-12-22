@@ -10,12 +10,13 @@ export interface PostView extends Post {
   score: number | null; comments: number | null; views: number | null;
   vsAverage: number | null; cooldownUntil: number | null;
 }
-export interface CampaignView { id: number; label: string; name: string; gist: string; evidence: string; kind: CampaignKind; posts: PostView[] }
+export interface JobView { kind: JobKind; status: 'queued' | 'running' | 'failed'; error: string | null; campaignId: number | null }
+export interface CampaignView { id: number; label: string; name: string; gist: string; evidence: string; kind: CampaignKind; posts: PostView[]; job: JobView | null }
 export interface PitchView { id: number; name: string; gist: string; evidence: string; kind: CampaignKind; platforms: Platform[] }
 export interface RepoView {
   id: number; name: string; path: string; summary: string; remoteUrl: string | null; stars: number | null; media: string[];
   campaigns: CampaignView[]; pitches: PitchView[];
-  job: { kind: JobKind; status: 'queued' | 'running' | 'failed'; error: string | null; campaignId: number | null } | null;
+  job: JobView | null;                                  // the most urgent of its jobs
 }
 export interface PlatformView { key: Platform; name: string; staleSince: number | null; statsUrl: string; posts: number }
 export interface TodayItem { id: string; kind: 'post' | 'pitches' | 'stale' | 'failed'; text: string; meta: string; target: { type: 'post' | 'repo' | 'platform'; id: number | Platform } }
@@ -43,7 +44,7 @@ function currentJobs(jobs: Job[]): Job[] {
   return [...latest.values()].filter((job) => job.status !== 'done');
 }
 
-function repoJob(jobs: Job[]): RepoView['job'] {
+function shownJob(jobs: Job[]): JobView | null {
   const job = jobs.find((j) => j.status === 'running')
     ?? jobs.findLast((j) => j.status === 'queued')
     ?? jobs[0];
@@ -112,11 +113,12 @@ export function buildState(store: Store, config: Config, views: string[], now: n
       campaigns: own.filter((c) => c.status === 'kept').map((c) => ({
         id: c.id, label: c.label!, name: c.name, gist: c.gist, evidence: c.evidence, kind: c.kind,
         posts: posts.filter((p) => p.campaignId === c.id).map(postView),
+        job: shownJob(jobs.filter((j) => j.campaignId === c.id)),
       })),
       pitches: own.filter((c) => c.status === 'pitched').map((c) => ({
         id: c.id, name: c.name, gist: c.gist, evidence: c.evidence, kind: c.kind, platforms: c.platforms,
       })),
-      job: repoJob(jobs.filter((j) => j.repoId === repo.id)),
+      job: shownJob(jobs.filter((j) => j.repoId === repo.id)),
     };
   });
 

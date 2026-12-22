@@ -45,7 +45,8 @@ function phrasePattern(phrase: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{N}_])${words}(?![\\p{L}\\p{N}_])`, 'gu');
 }
 
-function countXChars(body: string): number {
+// web/client.js has its own copy, and a test holds the two together.
+export function countXChars(body: string): number {
   const shortened = body.replace(/\r\n/g, '\n')
     .replace(URL_PATTERN, (url) => 'x'.repeat(23) + trailingPunctuation(url));
   return shortened.length;

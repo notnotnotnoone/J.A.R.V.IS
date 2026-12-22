@@ -217,3 +217,16 @@ test('views, humanizer and now are passed through', () => {
   const withHumanizer = { ...config, humanizer: { command: null, url: 'http://localhost:1' } };
   assert.equal(buildState(store, withHumanizer, [], clock.at).humanizer, true);
 });
+
+test('a campaign keeps its failed job while the repo is busy with another', () => {
+  const { store, build, repo } = setup();
+  const first = keep(store, repo.id, 'One').campaign;
+  const second = keep(store, repo.id, 'Two').campaign;
+  store.setJob(store.enqueueJob('draft', repo.id, first.id).id, { status: 'failed', error: 'No quota' });
+  store.setJob(store.enqueueJob('draft', repo.id, second.id).id, { status: 'running' });
+  const [view] = build().repos;
+  assert.equal(view.job!.campaignId, second.id);
+  assert.deepEqual(view.campaigns.map((c) => [c.name, c.job?.status, c.job?.error]), [
+    ['One', 'failed', 'No quota'], ['Two', 'running', null],
+  ]);
+});

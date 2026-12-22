@@ -115,6 +115,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, h1:focus-visi
 
 .x { padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); color: var(--mute); }
 .x:hover { background: var(--hover); }
+/* Its text lines up with the rows above. */
+.g > .x { margin-left: calc(-1 * var(--space-2)); }
 
 .btn { height: var(--button); padding: 0 var(--space-3); border: 1px solid var(--box-line); border-radius: var(--radius); white-space: nowrap; }
 .btn:not(:disabled):hover { background: var(--hover); }

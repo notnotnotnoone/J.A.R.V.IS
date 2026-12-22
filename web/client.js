@@ -63,6 +63,14 @@ const actions = {
   markPosted: (postId, url) => request('POST', `/api/posts/${postId}/posted`, { url }),
 };
 
+// How long X says a text is. Every link counts as 23 characters.
+export function xLength(text) {
+  return text.replace(/\r\n/g, '\n').replace(/\b(?:https?:\/\/|www\.)[^\s<>]+/gi, (url) => {
+    const end = /[.,;:!?)\]}*_'"]*$/.exec(url)[0];
+    return 'x'.repeat(23) + end;
+  }).length;
+}
+
 export function connect() {
   let state = null;
   let connected = false;
