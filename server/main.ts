@@ -3,7 +3,9 @@ import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { spawn } from 'cross-spawn';
 import { loadConfig } from './config.ts';
+import { finishInterruptedDrafts } from './drafts.ts';
 import { createApp } from './http.ts';
+import { createMcpHandler } from './mcp.ts';
 import { Store } from './store.ts';
 
 function quit(message: string): never {
@@ -37,7 +39,8 @@ try {
 }
 
 const store = new Store(join(config.dataDir, 'jarvis.db'));
-const server = createApp({ store, config, root, onJob: () => {}, reveal });
+const mcp = createMcpHandler({ store, config });
+const server = createApp({ store, config, root, onJob: () => {}, mcp, reveal });
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   store.close();
@@ -48,6 +51,7 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 server.listen(config.port, '127.0.0.1', () => {
   // Only now, so a second copy that cannot listen leaves the first one's jobs alone.
   store.failInterruptedJobs();
+  finishInterruptedDrafts(store);
   console.log(`J.A.R.V.I.S. is at http://localhost:${(server.address() as AddressInfo).port}`);
 });
 
