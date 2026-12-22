@@ -7,6 +7,8 @@ async function request(method, path, body) {
       method,
       headers: body === undefined ? {} : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      // Lets the last edit finish when the page is closed. Browsers refuse it for long bodies.
+      keepalive: method === 'PATCH' && JSON.stringify(body).length < 20_000,
     });
   } catch {
     throw new Error('The app is not running');

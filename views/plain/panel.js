@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
-import { xLength } from '/web/client.js';
+import { xLength } from '../../web/client.js';
 import { useField } from './field.js';
 
 const html = htm.bind(h);
@@ -49,6 +49,8 @@ function AddRepos({ actions, run, go, close }) {
   const [found, setFound] = useState(null);
   const [picked, setPicked] = useState(new Set());
   const [busy, setBusy] = useState(false);
+  const here = useRef(true);
+  useLayoutEffect(() => () => { here.current = false; }, []);
 
   const work = async (task) => {
     setBusy(true);
@@ -65,7 +67,7 @@ function AddRepos({ actions, run, go, close }) {
   };
   const add = () => work(async () => {
     await actions.addRepos([...picked]);
-    go('');
+    if (here.current) go('');
   });
   const toggle = (path) => {
     const next = new Set(picked);
@@ -152,11 +154,18 @@ function Why({ done }) {
     finished.current = true;
     done(reason.trim());
   };
-  useLayoutEffect(() => input.current.focus(), []);
+  useLayoutEffect(() => {
+    input.current.focus();
+    // Being taken away also blurs, but then there is nothing to explain.
+    return () => { finished.current = true; };
+  }, []);
   const onKeyDown = (event) => {
     if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
     event.preventDefault();
+    // The next pitch, so the keyboard carries on from there.
+    const next = event.currentTarget.closest('.row').nextElementSibling ?? document.querySelector('.panel h1');
     finish(event.key === 'Enter' ? event.currentTarget.value : '');
+    next.focus();
   };
   // Switching to another window also blurs, but that is not leaving the field.
   const onBlur = (event) => {
@@ -201,7 +210,7 @@ function Repo({ repo, actions, run, go, close }) {
     <div class="rows">${pitches.map((pitch) => {
       const gone = rejected[pitch.id];
       return html`
-        <div class=${`row pitch${gone ? ' off' : ''}`} key=${pitch.id}>
+        <div class=${`row pitch${gone ? ' off' : ''}`} key=${pitch.id} tabindex="-1">
           <span class="name">${pitch.name}</span>
           <span class="acts">
             ${!gone && html`
@@ -210,7 +219,7 @@ function Repo({ repo, actions, run, go, close }) {
             ${gone?.asking && html`<${Why} done=${(reason) => explain(pitch, reason)} />`}
           </span>
           <span class="gist">${pitch.gist}</span>
-          <small>${pitch.evidence}</small>
+          <small title=${pitch.evidence}>${pitch.evidence}</small>
         </div>`;
     })}
     </div>
@@ -261,12 +270,17 @@ function Ready({ state, campaign, post, connected, actions, run }) {
   const reddit = post.platform === 'reddit';
   const name = platformName(state, post.platform);
   const save = (key) => (text) => run(() => actions.editPost(post.id, { [key]: text }));
-  const title = useField(post.title || (hn && campaign.kind === 'launch' ? 'Show HN: ' : ''), save('title'), connected);
-  const subreddit = useField(post.subreddit ?? '', save('subreddit'), connected);
-  const body = useField(post.body, save('body'), connected);
+  const field = (key, value) => useField(`${post.id} ${key}`, value, save(key), connected);
+  const title = field('title', post.title || (hn && campaign.kind === 'launch' ? 'Show HN: ' : ''));
+  const subreddit = field('subreddit', post.subreddit ?? '');
+  const body = field('body', post.body);
   const [shown, setShown] = useState(null);
   const [byHand, setByHand] = useState(null);
   const [link, setLink] = useState('');
+  const copyBox = useRef(null);
+  useLayoutEffect(() => {
+    copyBox.current?.select();
+  }, [byHand]);
 
   const open = async () => {
     setByHand(null);
@@ -309,7 +323,7 @@ function Ready({ state, campaign, post, connected, actions, run }) {
         <button class="btn" aria-expanded=${shown === 'replies'} onClick=${toggle('replies')}>Likely replies</button>`}
     </div>
     ${byHand !== null && html`<textarea class="after" rows="6" readonly aria-label="Text to copy" value=${byHand}
-      ref=${(element) => element?.select()}></textarea>`}
+      ref=${copyBox}></textarea>`}
     ${shown === 'draft' && differs && html`
       <div class="draft">
         ${reddit && html`<p>${post.agentTitle}</p>`}
@@ -416,11 +430,15 @@ const SCREENS = {
 export function Panel({ route, found, error, connected, ...props }) {
   const panel = useRef(null);
   const hadFocus = useRef(false);
+  const said = useRef(null);
   const key = `${route.k}/${route.id ?? ''}`;
   const Screen = SCREENS[route.k];
 
   useLayoutEffect(() => {
     panel.current.scrollTop = 0;
+    // Tells a screen reader what opened. The first screen needs no telling.
+    if (said.current.dataset.ready) said.current.textContent = panel.current.querySelector('h1').textContent;
+    said.current.dataset.ready = 'yes';
   }, [key]);
   // Keyboard users keep their place when the thing they used is gone.
   useLayoutEffect(() => {
@@ -432,9 +450,13 @@ export function Panel({ route, found, error, connected, ...props }) {
   return html`<aside class="panel" ref=${panel} aria-label="Details"
     onfocusin=${() => { hadFocus.current = true; }}
     onfocusout=${(e) => {
-      if (e.relatedTarget && !panel.current.contains(e.relatedTarget)) hadFocus.current = false;
+      const { target, relatedTarget } = e;
+      if (relatedTarget) hadFocus.current = panel.current.contains(relatedTarget);
+      // Clicking on nothing gives the focus up. An element that was removed did not.
+      else queueMicrotask(() => { if (target.isConnected && document.hasFocus()) hadFocus.current = false; });
     }}>
     <div class="inner">
+      <p class="said" aria-live="polite" ref=${said}></p>
       <div class="alerts" aria-live="polite">
         ${!connected && html`<p class="alert">The app is not running</p>`}
         ${error && (connected || error !== 'The app is not running') && html`<p class="alert">${error}</p>`}
