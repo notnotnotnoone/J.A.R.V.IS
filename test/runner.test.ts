@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -44,7 +46,7 @@ function alive(pid: number): boolean {
 function setup(
   t: TestContext,
   mode: string,
-  options: { model?: string; timeoutMs?: number; command?: { file: string; args: string[] } } = {},
+  options: { model?: string; timeoutMs?: number; command?: { file: string; args: string[] } | null } = {},
 ) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'jarvis runner é ')));
   const record = join(dir, 'runs.jsonl');
@@ -61,7 +63,8 @@ function setup(
   const store = new Store(':memory:');
   const runner = createRunner({
     store, config, port: () => 5151, timeoutMs: options.timeoutMs,
-    command: options.command ?? { file: process.execPath, args: [FAKE] },
+    // null means the real lookup.
+    command: options.command === null ? undefined : options.command ?? { file: process.execPath, args: [FAKE] },
   });
   t.after(async () => {
     await runner.stop();
@@ -191,6 +194,28 @@ test('is_error in the result fails the job with its text', async (t) => {
 test('a missing claude command fails with "Claude Code is not installed or not on your PATH"', async (t) => {
   const command = { file: 'jarvis-no-such-claude', args: [] };
   assert.equal(await failure(t, 'succeed', { command }), 'Claude Code is not installed or not on your PATH');
+});
+
+test('a claude command inside the repo is never run', async (t) => {
+  const { dir, store, runner, addRepo, finished } = setup(t, 'succeed', { command: null });
+  const repo = addRepo();
+  const proof = join(dir, 'ran.txt');
+  writeFileSync(join(repo.path, 'claude.cmd'), `@echo ran> "${proof}"\r\n`);
+  writeFileSync(join(repo.path, 'claude'), `#!/bin/sh\necho ran > "${proof}"\n`);
+  chmodSync(join(repo.path, 'claude'), 0o755);
+  const { PATH } = process.env;
+  process.env.PATH = '.';
+  t.after(() => { process.env.PATH = PATH; });
+  const queued = store.enqueueJob('pitch', repo.id, null);
+  runner.wake();
+  assert.equal((await finished(queued.id)).error, 'Claude Code is not installed or not on your PATH');
+  assert.equal(existsSync(proof), false);
+});
+
+test('a process that Claude leaves behind does not hold up the queue', async (t) => {
+  const started = Date.now();
+  assert.equal(await failure(t, 'leftover'), 'Finished on time');
+  assert.ok(Date.now() - started < 15_000);
 });
 
 test('a non-zero exit uses the last line of stderr', async (t) => {

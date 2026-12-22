@@ -3,6 +3,7 @@ import {
   existsSync, lstatSync, readdirSync, readFileSync, statSync, type Dirent,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { findProgram } from './programs.ts';
 
 export interface FoundRepo { name: string; path: string; summary: string; hasReadme: boolean }
 export interface RepoDetails {
@@ -21,7 +22,9 @@ const MEDIA_TYPES = new Map([
 ]);
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', args, {
+  const program = findProgram('git');
+  if (program === null) throw new Error('Git is not installed or not on PATH');
+  return execFileSync(program, args, {
     cwd,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],

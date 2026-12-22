@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { spawn } from 'cross-spawn';
@@ -6,6 +5,8 @@ import { loadConfig } from './config.ts';
 import { finishInterruptedDrafts } from './drafts.ts';
 import { createApp } from './http.ts';
 import { createMcpHandler } from './mcp.ts';
+import { startPolls } from './polls.ts';
+import { findProgram } from './programs.ts';
 import { createRunner } from './runner.ts';
 import { Store } from './store.ts';
 
@@ -25,11 +26,7 @@ function reveal(file: string): void {
     .unref();
 }
 
-try {
-  execFileSync('git', ['--version'], { stdio: 'ignore', windowsHide: true });
-} catch {
-  quit('Git is not installed or not on PATH');
-}
+if (findProgram('git') === null) quit('Git is not installed or not on PATH');
 
 const root = join(import.meta.dirname, '..');
 let config;
@@ -57,11 +54,14 @@ server.listen(config.port, '127.0.0.1', () => {
   console.log(`J.A.R.V.I.S. is at http://localhost:${(server.address() as AddressInfo).port}`);
 });
 
+const polls = startPolls({ store });
+
 let quitting = false;
-for (const signal of ['SIGINT', 'SIGTERM']) {
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, async () => {
     if (quitting) process.exit(0);
     quitting = true;
+    polls.stop();
     await runner.stop();
     store.close();
     process.exit(0);

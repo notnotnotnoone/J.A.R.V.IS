@@ -2,6 +2,7 @@
 // one JSON line per run, then does what FAKE_CLAUDE_MODE says for that run.
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const record = process.env.FAKE_CLAUDE_RECORD;
 const modes = process.env.FAKE_CLAUDE_MODE.split(',');
@@ -40,8 +41,15 @@ if (mode === 'succeed') {
     console.log(result(false, 'All done'));
   }, 20);
 } else if (mode === 'error') {
+  // Exit code 0 and a line on stderr, so only is_error says that it failed.
+  process.stderr.write('A warning\n');
   console.log(result(true, `Credit balance is too low ${'x'.repeat(400)}`));
-  process.exitCode = 1;
+} else if (mode === 'leftover') {
+  // Exits at once, but a process it started keeps the output open.
+  spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20_000)'], {
+    cwd: tmpdir(), stdio: ['ignore', 'inherit', 'inherit'], detached: true,
+  }).unref();
+  console.log(result(true, 'Finished on time'));
 } else if (mode === 'crash') {
   process.stderr.write('Something broke\nThe real reason\n\n');
   process.exitCode = 1;

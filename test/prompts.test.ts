@@ -29,3 +29,10 @@ test('the draft prompt names the campaign and asks only for its posts', () => {
   assert.match(prompt, /Call submit_draft for each post\. If it comes back with problems, fix them and send it again\./);
   assert.doesNotMatch(prompt, /[{}]/);
 });
+
+test('Reddit and X drafts link to the repo when it has an address', () => {
+  const prompt = draftPrompt({ ...repo, remoteUrl: 'https://github.com/me/clamshell' }, campaign);
+  const lines = prompt.split('\n').filter((line) => line.includes('Include the link https://github.com/me/clamshell once.'));
+  assert.deepEqual(lines.map((line) => line.split(':')[0]), ['Reddit', 'X']);
+  assert.doesNotMatch(draftPrompt(repo, campaign), /Include the link|null/);
+});

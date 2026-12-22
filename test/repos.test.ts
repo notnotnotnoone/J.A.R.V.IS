@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  closeSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync,
+  closeSync, copyFileSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -367,4 +367,18 @@ test('summary never ends in half an emoji', (t) => {
   const repo = initRepo(dir, 'emoji');
   writeFileSync(join(repo, 'README.md'), `x${String.fromCodePoint(0x1F5A5).repeat(100)}`);
   assert.doesNotMatch(readRepo(repo).summary, /\p{Surrogate}/u);
+});
+
+test('a git program inside the repo is never run', { skip: process.platform !== 'win32' }, (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'planted');
+  commit(repo, 'first');
+  // Any program that is not git gives no commits.
+  copyFileSync(join(process.env.SystemRoot!, 'System32', 'whoami.exe'), join(repo, 'git.exe'));
+  const protection = process.env.NoDefaultCurrentDirectoryInExePath;
+  delete process.env.NoDefaultCurrentDirectoryInExePath;
+  t.after(() => {
+    if (protection !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = protection;
+  });
+  assert.equal(recentCommits(repo).length, 1);
 });

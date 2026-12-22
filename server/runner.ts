@@ -2,6 +2,7 @@ import { spawn } from 'cross-spawn';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { killTree } from './kill.ts';
+import { findProgram } from './programs.ts';
 import { draftPrompt, pitchPrompt } from './prompts.ts';
 import type { Store } from './store.ts';
 import type { Config, Job, Repo } from './types.ts';
@@ -10,6 +11,9 @@ const TIMEOUT = 15 * 60_000;
 // submit_draft waits up to 120 seconds for the humanizer.
 const TOOL_TIMEOUT = '300000';
 const MAX_ERROR = 300;
+const NOT_INSTALLED = 'Claude Code is not installed or not on your PATH';
+// How long a process that Claude left behind may keep the output open.
+const GRACE = 5000;
 
 interface Exit {
   code: number | null; stdout: string; stderr: string; failure: NodeJS.ErrnoException | null; timedOut: boolean;
@@ -37,7 +41,7 @@ function parseResult(stdout: string): Result | null {
 // Why the run failed, or null if Claude says it went well.
 function problem({ code, stdout, stderr, failure, timedOut }: Exit, timeoutMs: number): string | null {
   if (failure) {
-    return failure.code === 'ENOENT' ? 'Claude Code is not installed or not on your PATH' : failure.message;
+    return failure.code === 'ENOENT' ? NOT_INSTALLED : failure.message;
   }
   const result = parseResult(stdout);
   const said = typeof result?.result === 'string' ? result.result.trim().slice(0, MAX_ERROR) : '';
@@ -58,7 +62,7 @@ export function createRunner(deps: {
   command?: { file: string; args: string[] };
   timeoutMs?: number;
 }): { wake(): void; stop(): Promise<void> } {
-  const { store, config, port, command = { file: 'claude', args: [] }, timeoutMs = TIMEOUT } = deps;
+  const { store, config, port, timeoutMs = TIMEOUT } = deps;
   let busy = false;
   let stopped = false;
   let running = Promise.resolve();
@@ -66,7 +70,7 @@ export function createRunner(deps: {
 
   const exists = (job: Job) => store.listJobs().some((other) => other.id === job.id);
 
-  function claude(job: Job, repo: Repo, prompt: string): Promise<Exit> {
+  function claude(job: Job, repo: Repo, prompt: string, command: { file: string; args: string[] }): Promise<Exit> {
     mkdirSync(config.dataDir, { recursive: true });
     const mcpFile = join(config.dataDir, 'mcp.json');
     writeFileSync(mcpFile, JSON.stringify({
@@ -81,7 +85,8 @@ export function createRunner(deps: {
     return new Promise((done) => {
       const child = spawn(command.file, args, {
         cwd: repo.path,
-        env: { ...process.env, MCP_TOOL_TIMEOUT: TOOL_TIMEOUT },
+        // The second one stops Windows from running programs out of the repo folder.
+        env: { ...process.env, MCP_TOOL_TIMEOUT: TOOL_TIMEOUT, NoDefaultCurrentDirectoryInExePath: '1' },
         windowsHide: true,
         detached: process.platform !== 'win32',
         stdio: 'pipe',
@@ -114,6 +119,12 @@ export function createRunner(deps: {
         // An error after the process started is a failed kill, not a failed run.
         if (child.pid === undefined) exit.failure = error;
       });
+      child.on('exit', () => {
+        setTimeout(() => {
+          child.stdout!.destroy();
+          child.stderr!.destroy();
+        }, GRACE).unref();
+      });
       child.on('close', (code) => {
         clearTimeout(timer);
         unwatch();
@@ -127,10 +138,14 @@ export function createRunner(deps: {
   // Why the job failed, or null if it did what it was for.
   async function attempt(job: Job, repo: Repo): Promise<string | null> {
     if (!isFolder(repo.path)) return `The folder is gone: ${repo.path}`;
+    const file = deps.command?.file ?? findProgram('claude');
+    if (file === null) return NOT_INSTALLED;
     const campaign = job.kind === 'draft' ? store.getCampaign(job.campaignId!)! : null;
     const before = store.listCampaigns(repo.id).length;
     store.setJob(job.id, { status: 'running' });
-    const exit = await claude(job, repo, campaign ? draftPrompt(repo, campaign) : pitchPrompt(repo));
+    const exit = await claude(job, repo, campaign ? draftPrompt(repo, campaign) : pitchPrompt(repo), {
+      file, args: deps.command?.args ?? [],
+    });
     if (stopped || !exists(job)) return null;
     const error = problem(exit, timeoutMs);
     if (error !== null) return error;

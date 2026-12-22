@@ -9,7 +9,10 @@ export function killTree(child: ChildProcess): Promise<void> {
     return new Promise((done) => {
       spawn('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
         .on('error', () => child.kill())
-        .on('close', () => done());
+        .on('close', (code) => {
+          if (code !== 0) child.kill();
+          done();
+        });
     });
   }
   try {
