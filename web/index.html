@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S.</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "preact": "/lib/preact.js", "preact/hooks": "/lib/preact-hooks.js", "htm": "/lib/htm.js" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<script type="module">
+import { connect } from '/web/client.js';
+
+const app = document.getElementById('app');
+const client = connect();
+const state = client.state ?? await new Promise((done) => {
+  const stop = client.subscribe((first) => {
+    stop();
+    done(first);
+  });
+});
+
+let wanted = new URLSearchParams(location.search).get('view');
+try {
+  wanted ??= localStorage.view;
+} catch {
+  // Storage can be blocked.
+}
+const name = [wanted, 'plain', state.views[0]].find((view) => state.views.includes(view));
+
+if (name === undefined) {
+  app.textContent = 'No view is installed. Add one in the views folder';
+} else {
+  const theme = document.createElement('link');
+  theme.rel = 'stylesheet';
+  theme.href = `/views/${encodeURIComponent(name)}/theme.css`;
+  document.head.append(theme);
+  try {
+    const { mount } = await import(`/views/${encodeURIComponent(name)}/index.js`);
+    mount(app, client);
+  } catch (error) {
+    console.error(error);
+    app.textContent = `The ${name} view did not load`;
+  }
+}
+</script>
+</body>
+</html>
