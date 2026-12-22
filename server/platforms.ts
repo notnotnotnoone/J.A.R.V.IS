@@ -4,13 +4,13 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const STALE_AGE_DAYS = 30;
 
-const REDDIT_HOSTS = new Set(['reddit.com', 'www.reddit.com', 'old.reddit.com', 'redd.it']);
+const REDDIT_HOSTS = new Set(['reddit.com', 'www.reddit.com', 'old.reddit.com', 'new.reddit.com', 'redd.it']);
 const X_HOSTS = new Set(['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com']);
 
 export const PLATFORM_NAMES: Record<Platform, string> = { reddit: 'Reddit', hn: 'HN', x: 'X' };
 
 function subredditName(subreddit: string | null): string {
-  return (subreddit ?? '').trim().replace(/^\/?r\//i, '').trim();
+  return (subreddit ?? '').trim().replace(/^\/?r\//i, '').replace(/\/+$/, '').trim();
 }
 
 function sameSubreddit(a: string | null, b: string | null): boolean {
@@ -65,21 +65,26 @@ export function parsePostUrl(
     if (host === 'redd.it') {
       id = /^\/([A-Za-z0-9]+)\/?$/.exec(parsed.pathname)?.[1];
     } else {
-      const match = /^\/r\/[^/]+\/comments\/([A-Za-z0-9]+)(?:\/|$)/.exec(parsed.pathname)
+      const match = /^\/(?:r|u|user)\/[^/]+\/comments\/([A-Za-z0-9]+)(?:\/|$)/.exec(parsed.pathname)
         ?? /^\/comments\/([A-Za-z0-9]+)(?:\/|$)/.exec(parsed.pathname);
       id = match?.[1];
     }
     if (!id) return null;
+    id = id.toLowerCase();
     return {
       platform: 'reddit', externalId: id, url: `https://www.reddit.com/comments/${id}`, handle: null,
     };
   }
 
   if (X_HOSTS.has(host)) {
-    const match = /^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$)/.exec(parsed.pathname);
+    const match = /^\/([A-Za-z0-9_]+)(?:\/web)?\/status\/(\d+)(?:\/|$)/.exec(parsed.pathname);
     if (!match) return null;
     const [, handle, id] = match;
-    return { platform: 'x', externalId: id, url: `https://x.com/${handle}/status/${id}`, handle };
+    return {
+      platform: 'x', externalId: id, url: `https://x.com/${handle}/status/${id}`,
+      // X uses /i/status/<id> for links that do not name the author.
+      handle: handle === 'i' ? null : handle,
+    };
   }
 
   return null;

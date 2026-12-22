@@ -342,3 +342,35 @@ test('staleSince only looks at posted posts under 30 days old on the same platfo
   const otherPlatform = post({ id: 4, platform: 'x', postedAt: NOW - 5 * DAY });
   assert.equal(staleSince('reddit', [otherPlatform], () => null, 48, NOW), null);
 });
+
+test('parses X links that do not name the author', () => {
+  for (const link of ['https://x.com/i/status/18', 'https://x.com/i/web/status/18']) {
+    assert.deepEqual(parsePostUrl(link), {
+      platform: 'x', externalId: '18', url: 'https://x.com/i/status/18', handle: null,
+    }, link);
+  }
+});
+
+test('parses Reddit profile posts, new Reddit and ids in capitals', () => {
+  for (const link of [
+    'https://www.reddit.com/user/someone/comments/1abc2d/title/',
+    'https://www.reddit.com/u/someone/comments/1abc2d',
+    'https://new.reddit.com/r/x/comments/1ABC2D/title/',
+  ]) {
+    assert.deepEqual(parsePostUrl(link), REDDIT_POST, link);
+  }
+});
+
+test('a subreddit with a trailing slash is the same subreddit', () => {
+  assert.match(submitLink({ platform: 'reddit', title: '', body: '', subreddit: 'r/SideProject/' }, null),
+    /reddit\.com\/r\/SideProject\/submit/);
+  const other = post({ id: 2, platform: 'reddit', subreddit: 'SideProject', postedAt: NOW - HOUR });
+  assert.equal(cooldownUntil(post({ platform: 'reddit', subreddit: 'r/SideProject/' }), [other], HOURS, NOW),
+    NOW + 167 * HOUR);
+});
+
+test('Reddit posts without a subreddit share one cooldown', () => {
+  const other = post({ id: 2, platform: 'reddit', postedAt: NOW - HOUR });
+  assert.equal(cooldownUntil(post({ platform: 'reddit' }), [other], HOURS, NOW), NOW + 167 * HOUR);
+  assert.equal(cooldownUntil(post({ platform: 'reddit', subreddit: 'node' }), [other], HOURS, NOW), null);
+});
