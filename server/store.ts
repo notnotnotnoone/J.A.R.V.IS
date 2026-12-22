@@ -184,7 +184,7 @@ export class Store {
         added.push(this.#insert(
           'INSERT INTO campaigns (repo_id, name, gist, evidence, kind, platforms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
           repoId, pitch.name, pitch.gist, pitch.evidence, pitch.kind ?? 'text',
-          JSON.stringify(pitch.platforms), this.#now(),
+          JSON.stringify([...new Set(pitch.platforms)]), this.#now(),
         ));
       }
       return added;
@@ -244,6 +244,7 @@ export class Store {
   }
 
   saveDraft(postId: number, d: Draft): Post {
+    this.#unposted(postId);
     return this.#updatePost(postId, {
       title: d.title, body: d.body, agent_title: d.title, agent_body: d.body,
       subreddit: d.subreddit, facts: JSON.stringify(d.facts), replies: JSON.stringify(d.replies),
@@ -251,6 +252,7 @@ export class Store {
   }
 
   markReady(postId: number, p: { title: string; body: string; note: string | null }): Post {
+    this.#unposted(postId);
     return this.#updatePost(postId, { status: 'ready', title: p.title, body: p.body, note: p.note });
   }
 
@@ -264,6 +266,11 @@ export class Store {
   }
 
   markPosted(postId: number, p: { url: string; externalId: string }): Post {
+    const { platform } = this.#post(postId);
+    const other = this.#get(
+      'SELECT id FROM posts WHERE platform = ? AND external_id = ? AND id <> ?', platform, p.externalId, postId,
+    );
+    if (other) throw new Error(`Post ${other.id} already has that link`);
     return this.#updatePost(postId, {
       status: 'posted', url: p.url, external_id: p.externalId, posted_at: this.#now(),
     });
@@ -285,7 +292,9 @@ export class Store {
 
   enqueueJob(kind: JobKind, repoId: number, campaignId: number | null): Job {
     this.#repo(repoId);
-    if (campaignId !== null) this.#campaign(campaignId);
+    if (campaignId !== null && this.#campaign(campaignId).repoId !== repoId) {
+      throw new Error(`Campaign ${campaignId} is not in repo ${repoId}`);
+    }
     const existing = this.#get(
       "SELECT * FROM jobs WHERE kind = ? AND repo_id = ? AND campaign_id IS ? AND status IN ('queued', 'running')",
       kind, repoId, campaignId,
@@ -338,6 +347,10 @@ export class Store {
   listAgents(): AgentSeen[] {
     return this.#all('SELECT * FROM agents ORDER BY name')
       .map((r) => ({ name: r.name, lastSeen: r.last_seen }));
+  }
+
+  #unposted(id: number): void {
+    if (this.#post(id).status === 'posted') throw new Error(`Post ${id} is already posted`);
   }
 
   #repo(id: number): Repo {

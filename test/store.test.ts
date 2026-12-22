@@ -376,3 +376,25 @@ test('data survives closing and reopening a file database', (t) => {
   assert.deepEqual(second.listCampaigns(repo.id), [campaign]);
   assert.deepEqual(second.listPosts(), posts);
 });
+
+test('a platform listed twice gives one post', () => {
+  const { store } = setup();
+  const repo = store.addRepo(repoInput);
+  const [pitched] = store.addPitches(repo.id, [pitch('Launch', { platforms: ['x', 'x'] })]);
+  assert.equal(store.listPosts(store.keepCampaign(pitched.id).id).length, 1);
+});
+
+test('a posted post cannot be drafted or made ready again', () => {
+  const { store, x } = withPosts();
+  store.markPosted(x.id, { url: 'https://x.com/a/status/1', externalId: '1' });
+  const draft = { title: '', body: 'new', subreddit: null, facts: [], replies: [] };
+  assert.throws(() => store.saveDraft(x.id, draft), /already posted/);
+  assert.throws(() => store.markReady(x.id, { title: '', body: 'new', note: null }), /already posted/);
+  assert.equal(store.getPost(x.id)?.status, 'posted');
+});
+
+test('a job must match the repo of its campaign', () => {
+  const { store, campaign } = withPosts();
+  const other = store.addRepo({ ...repoInput, name: 'stash', path: '/code/stash' });
+  assert.throws(() => store.enqueueJob('draft', other.id, campaign.id), /not in repo/);
+});

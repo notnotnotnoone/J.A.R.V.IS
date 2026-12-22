@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -34,4 +34,23 @@ test('merges a partial file over the defaults', (t) => {
 test('names the file when the JSON is broken', (t) => {
   const dir = dirWith(t, '{"port": ');
   assert.throws(() => loadConfig(dir), /jarvis\.config\.json/);
+});
+
+test('reads a file saved with a byte order mark', (t) => {
+  assert.equal(loadConfig(dirWith(t, '﻿{"port": 5000}')).port, 5000);
+});
+
+test('names the file and the setting when a value is wrong', (t) => {
+  assert.throws(() => loadConfig(dirWith(t, '{"port": "4747"}')), /jarvis\.config\.json[\s\S]*port/);
+  assert.throws(() => loadConfig(dirWith(t, 'null')), /jarvis\.config\.json/);
+  assert.throws(() => loadConfig(dirWith(t, '{"prot": 1}')), /prot/);
+});
+
+test('the example file holds exactly the defaults', (t) => {
+  const example = readFileSync(new URL('../jarvis.config.example.json', import.meta.url), 'utf8');
+  const dir = dirWith(t, example);
+  rmSync(join(dir, 'jarvis.config.json'));
+  const defaults = loadConfig(dir);
+  writeFileSync(join(dir, 'jarvis.config.json'), example);
+  assert.deepEqual(loadConfig(dir), defaults);
 });
