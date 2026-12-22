@@ -118,7 +118,7 @@ test('get_work leaves out drafted posts', async (t) => {
   const { rules, ...first } = all.data[0];
   assert.deepEqual(first, {
     postId: reddit.id, platform: 'reddit', repo: 'clamshell', path: repo.path,
-    campaign: 'Lid', gist: 'Lid gist', evidence: 'Lid evidence',
+    label: 'C1', campaign: 'Lid', gist: 'Lid gist', evidence: 'Lid evidence',
   });
   assert.match(rules, /250 words/);
   assert.match(all.data[1].rules, /facts only/);

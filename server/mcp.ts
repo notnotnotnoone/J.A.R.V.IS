@@ -74,7 +74,7 @@ function work(store: Store, only: Repo | null) {
       const repo = store.getRepo(campaign.repoId)!;
       return [{
         postId: post.id, platform: post.platform, repo: repo.name, path: repo.path,
-        campaign: campaign.name, gist: campaign.gist, evidence: campaign.evidence, rules: RULES[post.platform],
+        label: campaign.label, campaign: campaign.name, gist: campaign.gist, evidence: campaign.evidence, rules: RULES[post.platform],
       }];
     });
 }
