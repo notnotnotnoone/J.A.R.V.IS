@@ -38,9 +38,10 @@ export function startPolls(deps: { store: Store; fetch?: typeof fetch; now?: () 
       const data = await response.json();
       if (!stopped) save(data);
     } catch (error) {
-      if (warned.has(kind)) return;
-      warned.add(kind);
-      console.warn(`Could not read ${kind} stats: ${(error as Error).message}`);
+      const warning = `Could not read ${kind} stats: ${(error as Error).message}`;
+      if (warned.has(warning)) return;
+      warned.add(warning);
+      console.warn(warning);
     }
   }
 

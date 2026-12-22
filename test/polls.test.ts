@@ -71,11 +71,15 @@ test('one failing request does not stop the others', async (t) => {
   });
   posted('1');
   posted('3');
+  posted('4');
   const good = posted('2');
   await polls.runOnce();
   assert.equal(store.latestStat(good.id)!.score, 12);
   assert.equal(store.getRepo(repo.id)!.stars, 5);
-  assert.equal(warn.mock.callCount(), 1);
+  // Each kind of failure is said once, however many posts it hits.
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments[0]), [
+    'Could not read HN stats: offline', 'Could not read HN stats: HTTP 404',
+  ]);
 });
 
 test('a strange answer saves nothing', async (t) => {

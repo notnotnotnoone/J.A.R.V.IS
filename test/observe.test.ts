@@ -215,3 +215,22 @@ test('more than 100 items, or no list, is refused', async (t) => {
   assert.equal((await post({ items: Array(101).fill(seen(redditUrl)) })).status, 400);
   assert.equal((await post({})).status, 400);
 });
+
+test('the same title in another subreddit is not caught', () => {
+  const { store, opened, see, status } = setup();
+  const post = store.editPost(opened('reddit', title).id, { subreddit: 'r/Windows' });
+  see(seen('https://www.reddit.com/r/linux/comments/9zzz9/x/', { title }));
+  assert.equal(status(post), 'ready');
+  see(seen(redditUrl, { title }));
+  assert.equal(store.getPost(post.id)!.externalId, '1abc2d');
+});
+
+test('a number the page leaves out keeps its last value', () => {
+  const { store, opened, see } = setup();
+  const post = opened('x', '', 'Shut the lid and keep working');
+  const url = 'https://x.com/me/status/1800000000000000001';
+  see(seen(url, { text: 'Shut the lid and keep working', score: 2, comments: 0, views: 90 }));
+  see(seen(url, { score: 3, comments: 1 }));
+  const stat = store.latestStat(post.id)!;
+  assert.deepEqual([stat.score, stat.comments, stat.views], [3, 1, 90]);
+});

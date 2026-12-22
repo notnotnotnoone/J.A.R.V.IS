@@ -58,6 +58,7 @@ const SCHEMA = `
     views INTEGER,
     source TEXT NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS stats_by_post ON stats (post_id, taken_at);
   CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parsePostUrl } from './platforms.ts';
+import { parsePostUrl, sameSubreddit } from './platforms.ts';
 import type { Store } from './store.ts';
 import type { Platform, Post } from './types.ts';
 
@@ -33,6 +33,12 @@ export function matchText(platform: Platform, title: string, text: string): stri
 function matches(platform: Platform, seen: string, awaited: string): boolean {
   if (seen === awaited) return true;
   return platform === 'x' && awaited.length >= SHORT_MATCH && seen.startsWith(awaited);
+}
+
+// The same title can be posted in more than one place.
+function elsewhere(url: string, post: Post): boolean {
+  const subreddit = /^https?:\/\/[^/]+\/r\/([^/]+)/i.exec(url)?.[1];
+  return Boolean(post.platform === 'reddit' && subreddit && post.subreddit && !sameSubreddit(subreddit, post.subreddit));
 }
 
 // The closest match comes first, then the post that was opened first.
@@ -70,7 +76,7 @@ export function observe(store: Store, items: Seen[], now: number): { caught: num
     if (isNew) {
       const text = matchText(link.platform, item.title, item.text);
       const found = awaited.find(({ post, match }) =>
-        post.platform === link.platform && matches(link.platform, text, match));
+        post.platform === link.platform && matches(link.platform, text, match) && !elsewhere(item.url, post));
       if (!found) continue;
       // Every link a post already has is in `known`, so the store cannot refuse this one.
       store.markPosted(found.post.id, { url: link.url, externalId: link.externalId });
@@ -81,7 +87,12 @@ export function observe(store: Store, items: Seen[], now: number): { caught: num
     }
     const { score, comments, views } = item;
     if (score === null && comments === null && views === null) continue;
-    store.addStat({ postId: postId!, score, comments, views, source: 'extension' });
+    // Some pages leave a number out. That does not mean it is gone.
+    const last = store.latestStat(postId!);
+    store.addStat({
+      postId: postId!, score: score ?? last?.score ?? null, comments: comments ?? last?.comments ?? null,
+      views: views ?? last?.views ?? null, source: 'extension',
+    });
     if (!isNew) updated++;
   }
   return { caught, updated };

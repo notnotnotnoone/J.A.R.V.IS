@@ -66,8 +66,8 @@
 
   function x(document, location) {
     return [...document.querySelectorAll('article[data-testid="tweet"]')].flatMap((article) => {
-      // A quoted tweet sits inside a link of its own. None of it belongs to this one.
-      const own = (selector) => [...article.querySelectorAll(selector)].find((el) => !el.closest('[role="link"]'));
+      // A quoted tweet sits inside a div that acts as a link. None of it belongs to this one.
+      const own = (selector) => [...article.querySelectorAll(selector)].find((el) => !el.closest('div[role="link"]'));
       const anchor = own('a[href*="/status/"] time')?.closest('a');
       if (!anchor) return [];
       const label = own('[role="group"][aria-label]')?.getAttribute('aria-label') ?? '';

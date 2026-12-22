@@ -13,7 +13,7 @@ function subredditName(subreddit: string | null): string {
   return (subreddit ?? '').trim().replace(/^\/?r\//i, '').replace(/\/+$/, '').trim();
 }
 
-function sameSubreddit(a: string | null, b: string | null): boolean {
+export function sameSubreddit(a: string | null, b: string | null): boolean {
   return subredditName(a).toLowerCase() === subredditName(b).toLowerCase();
 }
 
