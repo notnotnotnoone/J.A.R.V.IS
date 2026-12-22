@@ -36,13 +36,35 @@ function isRepoFolder(path: string): boolean {
 
 function cleanInline(text: string): string {
   return text
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
     .replace(/!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)/g, ' ')
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, ' ')
     .replace(/\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
-    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Runs on the whole file, because comments, tags and headings can span lines.
+function dropBlocks(readme: string): string {
+  return readme
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^---\n[\s\S]*?\n---(?=\n|$)/, '')
+    .replace(/^[ \t]*(```+|~~~+)[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))/gm, '\n\n')
+    .replace(/<!--[\s\S]*?(?:-->|$(?![\s\S]))/g, ' ')
+    .replace(/<(h[1-6])\b[^<>]*>[\s\S]*?<\/\1>/gi, '\n\n')
+    .replace(/<\/(?:p|div|table|ul|ol)>/gi, '\n\n')
+    .replace(/<(https?:\/\/[^>\s]+)>/g, '$1')
+    .replace(/<\/?[A-Za-z][^<>]*>/g, ' ');
+}
+
+// Runs on the whole paragraph, because bold text can span lines.
+function stripMarks(text: string): string {
+  return text
+    .replace(/`+([^`]+)`+/g, '$1')
+    .replace(/(\*{1,3})(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(?<![\p{L}\p{N}_])(_{1,3})(?=\S)(.*?\S)\1(?![\p{L}\p{N}_])/gu, '$2')
+    .replace(/\p{Emoji_Presentation}\u{FE0F}?/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -50,6 +72,8 @@ function cleanInline(text: string): string {
 function isBlockLine(line: string): boolean {
   if (/^#{1,6}(?:\s|$)/.test(line)) return true;
   if (/^>/.test(line)) return true;
+  if (/^\|/.test(line)) return true;
+  if (/^(?:[-*+]|\d+[.)])\s/.test(line)) return true;
   if (line.includes('[![')) return true;
   if (/^\[[^\]]+\]:\s*\S/.test(line)) return true;
   return false;
@@ -62,23 +86,18 @@ function cutSummary(text: string): string {
     const space = cut.lastIndexOf(' ');
     if (space > 0) cut = cut.slice(0, space);
   }
-  return cut.trimEnd();
+  return cut.replace(/\p{Surrogate}$/u, '').trimEnd();
 }
 
 function summarize(readme: string): string {
-  const lines = readme.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const lines = dropBlocks(readme).split('\n');
   const paragraph: string[] = [];
-  let inFence = false;
 
   for (let index = 0; index < lines.length; index++) {
+    // Four spaces start a code block, but only outside a paragraph.
+    if (paragraph.length === 0 && /^(?: {4}|\t)/.test(lines[index])) continue;
     const line = lines[index].trim();
 
-    if (/^(```|~~~)/.test(line)) {
-      if (paragraph.length > 0) break;
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
     if (line === '') {
       if (paragraph.length > 0) break;
       continue;
@@ -104,7 +123,7 @@ function summarize(readme: string): string {
     paragraph.push(text);
   }
 
-  return cutSummary(paragraph.join(' '));
+  return cutSummary(stripMarks(paragraph.join(' ')));
 }
 
 function readReadme(repoPath: string): { summary: string; hasReadme: boolean } {
@@ -182,7 +201,7 @@ function normalizeRemote(raw: string): string | null {
       return null;
     }
     if (!['http:', 'https:', 'ssh:', 'git:', 'git+ssh:'].includes(url.protocol)) return null;
-    host = url.hostname;
+    host = url.protocol.startsWith('http') ? url.host : url.hostname;
     path = url.pathname;
   } else {
     const match = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(value);
@@ -216,6 +235,17 @@ function isVisiblePath(path: string): boolean {
   );
 }
 
+// Read from disk because brag-output/ is often git-ignored.
+function listLaunchFiles(repoPath: string): string[] {
+  try {
+    return readdirSync(join(repoPath, 'brag-output'), { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `brag-output/${entry.name}`);
+  } catch {
+    return [];
+  }
+}
+
 function listMedia(repoPath: string): { path: string; kind: number }[] {
   if (!isRepoFolder(repoPath)) return [];
   let output: string;
@@ -226,7 +256,7 @@ function listMedia(repoPath: string): { path: string; kind: number }[] {
   }
 
   const files: { path: string; kind: number }[] = [];
-  for (const path of output.split('\0')) {
+  for (const path of new Set([...output.split('\0'), ...listLaunchFiles(repoPath)])) {
     if (path === '' || !isVisiblePath(path)) continue;
     const dot = path.lastIndexOf('.');
     const slash = path.lastIndexOf('/');
@@ -250,12 +280,16 @@ export function readRepo(path: string): RepoDetails {
   const launch = files.find(
     (file) => file.kind === 0 && file.path.startsWith('brag-output/') && file.path.toLowerCase().endsWith('.mp4'),
   );
+  const media = files.slice(0, MAX_MEDIA).map((file) => file.path);
+  if (launch !== undefined && !media.includes(launch.path)) media[media.length - 1] = launch.path;
+  const remoteUrl = readRemote(repoPath);
   return {
-    name: basename(repoPath),
+    // The public name is the one people will see in a post. The folder can be called anything.
+    name: remoteUrl?.split('/').at(-1) ?? basename(repoPath),
     path: repoPath,
     summary: readReadme(repoPath).summary,
-    remoteUrl: readRemote(repoPath),
-    media: files.slice(0, MAX_MEDIA).map((file) => file.path),
+    remoteUrl,
+    media,
     launchVideo: launch?.path ?? null,
   };
 }

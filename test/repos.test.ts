@@ -290,3 +290,81 @@ test('recentCommits returns [] for a repo with no commits', (t) => {
   const repo = initRepo(dir, 'empty');
   assert.deepEqual(recentCommits(repo), []);
 });
+
+test('summary drops bold, italic and code marks and emoji, and keeps names with underscores', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'marks');
+  writeFileSync(
+    join(repo, 'README.md'),
+    '**🚀 Put one question\nto every model** with `ask_all_models`, *fast*. Not snake_case_names or 2 * 3 * 4.\n',
+  );
+  assert.equal(
+    readRepo(repo).summary,
+    'Put one question to every model with ask_all_models, fast. Not snake_case_names or 2 * 3 * 4.',
+  );
+});
+
+test('finds a launch video that git ignores, and always lists it in media', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'ignored');
+  writeFileSync(join(repo, '.gitignore'), 'brag-output/\n');
+  write(join(repo, 'brag-output', 'launch.mp4'));
+  for (let index = 0; index < 35; index++) {
+    write(join(repo, 'a', `clip${String(index).padStart(2, '0')}.gif`));
+  }
+  const { launchVideo, media } = readRepo(repo);
+  assert.equal(launchVideo, 'brag-output/launch.mp4');
+  assert.equal(media.length, 30);
+  assert.ok(media.includes('brag-output/launch.mp4'));
+});
+
+test('uses the public repo name when there is a remote, and the folder name otherwise', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'router');
+  assert.equal(readRepo(repo).name, 'router');
+  git(repo, ['remote', 'add', 'origin', 'https://github.com/a/flexrouter.git']);
+  assert.equal(readRepo(repo).name, 'flexrouter');
+});
+
+test('summary skips comments, tags, headings, code, tables, lists and front matter', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'skips');
+  const summaryOf = (readme: string): string => {
+    writeFileSync(join(repo, 'README.md'), readme);
+    return readRepo(repo).summary;
+  };
+  const real = '\n\nIt does X.\n\nMore.\n';
+  for (const top of [
+    '<!--\ninternal note\n\n-->',
+    '<img\n  src="a.png"\n  width="200">',
+    '<h1 align="center">My App</h1>',
+    '<div align="center">\n\n<h2>\n  My App\n</h2>\n</div>',
+    'My App\n======',
+    '```sh\nnpm start\n\nnpm test\n```',
+    '| a | b |\n|---|---|\n| 1 | 2 |',
+    '- one\n- two\n1. three',
+    '    npm start',
+    '---\ntitle: My App\ntags: x\n---',
+    '\uFEFF# My App',
+    '[docs]: https://example.com',
+  ]) {
+    assert.equal(summaryOf(top + real), 'It does X.', top);
+    assert.equal(summaryOf((top + real).replace(/\n/g, '\r\n')), 'It does X.', `${top} with CRLF`);
+  }
+  assert.equal(summaryOf('<p align="center">It does X.</p>\n<p>More.</p>'), 'It does X.');
+  assert.equal(summaryOf('# Only a heading\n```\nnever closed'), '');
+});
+
+test('remoteUrl keeps the port of a web remote', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'port');
+  git(repo, ['remote', 'add', 'origin', 'https://git.example.com:8443/a/b.git']);
+  assert.equal(readRepo(repo).remoteUrl, 'https://git.example.com:8443/a/b');
+});
+
+test('summary never ends in half an emoji', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'emoji');
+  writeFileSync(join(repo, 'README.md'), `x${String.fromCodePoint(0x1F5A5).repeat(100)}`);
+  assert.doesNotMatch(readRepo(repo).summary, /\p{Surrogate}/u);
+});

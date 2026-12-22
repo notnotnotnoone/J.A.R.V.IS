@@ -398,3 +398,9 @@ test('a job must match the repo of its campaign', () => {
   const other = store.addRepo({ ...repoInput, name: 'stash', path: '/code/stash' });
   assert.throws(() => store.enqueueJob('draft', other.id, campaign.id), /not in repo/);
 });
+
+test('two repos never share a name', () => {
+  const { store } = setup();
+  const names = ['/a/shop', '/b/shop', '/c/Shop'].map((path) => store.addRepo({ ...repoInput, name: path.slice(3), path }).name);
+  assert.deepEqual(names, ['shop', 'shop 2', 'Shop 3']);
+});

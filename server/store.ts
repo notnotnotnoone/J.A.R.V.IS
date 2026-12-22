@@ -136,10 +136,17 @@ export class Store {
     if (existing) return toRepo(existing);
     const id = this.#insert(
       'INSERT INTO repos (name, path, summary, remote_url, media, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      r.name, r.path, r.summary, r.remoteUrl, JSON.stringify(r.media), this.#now(),
+      this.#freeName(r.name), r.path, r.summary, r.remoteUrl, JSON.stringify(r.media), this.#now(),
     );
     this.#changed();
     return this.getRepo(id)!;
+  }
+
+  // Agents look repos up by name, so two repos never share one.
+  #freeName(name: string): string {
+    let free = name;
+    for (let n = 2; this.findRepo(free) !== null; n++) free = `${name} ${n}`;
+    return free;
   }
 
   listRepos(): Repo[] {
