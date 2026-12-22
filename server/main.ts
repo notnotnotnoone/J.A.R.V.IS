@@ -6,6 +6,7 @@ import { loadConfig } from './config.ts';
 import { finishInterruptedDrafts } from './drafts.ts';
 import { createApp } from './http.ts';
 import { createMcpHandler } from './mcp.ts';
+import { createRunner } from './runner.ts';
 import { Store } from './store.ts';
 
 function quit(message: string): never {
@@ -40,7 +41,8 @@ try {
 
 const store = new Store(join(config.dataDir, 'jarvis.db'));
 const mcp = createMcpHandler({ store, config });
-const server = createApp({ store, config, root, onJob: () => {}, mcp, reveal });
+const runner = createRunner({ store, config, port: () => (server.address() as AddressInfo).port });
+const server = createApp({ store, config, root, onJob: runner.wake, mcp, reveal });
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   store.close();
@@ -55,8 +57,12 @@ server.listen(config.port, '127.0.0.1', () => {
   console.log(`J.A.R.V.I.S. is at http://localhost:${(server.address() as AddressInfo).port}`);
 });
 
+let quitting = false;
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => {
+  process.on(signal, async () => {
+    if (quitting) process.exit(0);
+    quitting = true;
+    await runner.stop();
     store.close();
     process.exit(0);
   });

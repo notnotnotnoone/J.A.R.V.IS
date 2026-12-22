@@ -1,25 +1,10 @@
 import { spawn } from 'cross-spawn';
-import type { ChildProcess } from 'node:child_process';
+import { killTree } from './kill.ts';
 import type { Config } from './types.ts';
 
 export type Humanize = (text: string) => Promise<string>;
 
 const TIMEOUT = 120_000;
-
-// The command runs in a shell, so killing only the shell would leave the real program running.
-function killTree(child: ChildProcess): void {
-  if (child.pid === undefined) return;
-  if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
-      .on('error', () => child.kill());
-    return;
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    // The group is already gone.
-  }
-}
 
 function runCommand(command: string, text: string, timeoutMs: number): Promise<string> {
   return new Promise((done, fail) => {
@@ -31,6 +16,7 @@ function runCommand(command: string, text: string, timeoutMs: number): Promise<s
     });
     let output = '';
     const timer = setTimeout(() => {
+      // The command runs in a shell, so killing only the shell would leave the real program running.
       killTree(child);
       child.stdin!.destroy();
       child.stdout!.destroy();

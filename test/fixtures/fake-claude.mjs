@@ -1,0 +1,57 @@
+// Stands in for the claude command. It appends what it was given to FAKE_CLAUDE_RECORD,
+// one JSON line per run, then does what FAKE_CLAUDE_MODE says for that run.
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+
+const record = process.env.FAKE_CLAUDE_RECORD;
+const modes = process.env.FAKE_CLAUDE_MODE.split(',');
+const run = existsSync(record) ? readFileSync(record, 'utf8').split('\n').length - 1 : 0;
+const mode = modes[Math.min(run, modes.length - 1)];
+
+let stdin = '';
+for await (const chunk of process.stdin.setEncoding('utf8')) stdin += chunk;
+
+// Nothing here outlives a broken test for long.
+setTimeout(() => process.exit(9), 60_000).unref();
+
+let childPid = null;
+if (mode === 'hang') {
+  childPid = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' }).pid;
+}
+
+appendFileSync(record, `${JSON.stringify({
+  args: process.argv.slice(2),
+  cwd: process.cwd(),
+  stdin,
+  toolTimeout: process.env.MCP_TOOL_TIMEOUT,
+  pid: process.pid,
+  childPid,
+})}\n`);
+
+const result = (isError, text) => JSON.stringify({ type: 'result', is_error: isError, result: text });
+
+if (mode === 'succeed') {
+  console.log(result(false, 'All done'));
+} else if (mode === 'wait') {
+  // Finishes once the test has done what Claude would have done through the app.
+  const timer = setInterval(() => {
+    if (!existsSync(`${record}.go${run}`)) return;
+    clearInterval(timer);
+    console.log(result(false, 'All done'));
+  }, 20);
+} else if (mode === 'error') {
+  console.log(result(true, `Credit balance is too low ${'x'.repeat(400)}`));
+  process.exitCode = 1;
+} else if (mode === 'crash') {
+  process.stderr.write('Something broke\nThe real reason\n\n');
+  process.exitCode = 1;
+} else if (mode === 'quiet-crash') {
+  console.log(result(false, 'It gave up'));
+  process.exitCode = 3;
+} else if (mode === 'silent-crash') {
+  process.exitCode = 3;
+} else if (mode === 'garbage') {
+  console.log('not JSON');
+} else if (mode === 'hang') {
+  setInterval(() => {}, 1000);
+}
