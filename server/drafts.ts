@@ -49,7 +49,8 @@ export async function takeDraft(
 
   if (post.platform === 'hn') {
     store.saveDraft(postId, { ...draft, title: '', body: '' });
-    return { ok: true, post: store.markReady(postId, { title: '', body: '', note: null }) };
+    // Any words already there are the owner's own.
+    return { ok: true, post: store.markReady(postId, { title: post.title, body: post.body, note: null }) };
   }
 
   store.saveDraft(postId, draft);
@@ -75,9 +76,11 @@ export async function takeDraft(
 }
 
 export function finishInterruptedDrafts(store: Store): number {
-  const stuck = store.listPosts().filter((post) => post.status === 'drafting' && post.agentBody !== '');
+  const stuck = store.listPosts()
+    .filter((post) => post.status === 'drafting' && (post.agentBody !== '' || post.facts.length > 0));
   for (const post of stuck) {
-    store.markReady(post.id, { title: post.title, body: post.body, note: HUMANIZER_FAILED });
+    const note = post.platform === 'hn' ? null : HUMANIZER_FAILED;
+    store.markReady(post.id, { title: post.title, body: post.body, note });
   }
   return stuck.length;
 }

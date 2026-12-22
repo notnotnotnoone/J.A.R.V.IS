@@ -69,7 +69,8 @@ test('HN needs at least three facts', async (t) => {
   assert.deepEqual(await take(hn, draft({ facts: ['one', 'two', ' '] })), {
     ok: false, problems: ['Send at least three facts'],
   });
-  const humanize = async () => assert.fail('facts are never humanized');
+  let humanized = 0;
+  const humanize = async () => { humanized++; return 'Generated text'; };
   const facts = ['A seamless one!', 'two', 'three'];
   const replies = [{ question: 'Why', answer: 'Because' }];
   const result = await take(hn, draft({ facts, replies }), humanize);
@@ -77,8 +78,10 @@ test('HN needs at least three facts', async (t) => {
   assert.equal(result.post.status, 'ready');
   assert.equal(result.post.title, '');
   assert.equal(result.post.body, '');
+  assert.equal(result.post.note, null);
   assert.deepEqual(result.post.facts, facts);
   assert.deepEqual(result.post.replies, replies);
+  assert.equal(humanized, 0);
 });
 
 test('Reddit needs a title and a subreddit', async (t) => {
@@ -203,4 +206,20 @@ test('drafts left mid-humanizing are finished with the plain draft', (t) => {
   assert.equal(store.getPost(hn)!.status, 'drafting');
   assert.equal(store.getPost(x)!.note, null);
   assert.equal(finishInterruptedDrafts(store), 0);
+});
+
+test('an HN title the owner already typed is kept', async (t) => {
+  const { store, take, hn } = setup(t);
+  store.editPost(hn, { title: 'My own title' });
+  const result = await take(hn, draft({ facts: ['one', 'two', 'three'] }));
+  assert.ok(result.ok);
+  assert.equal(result.post.title, 'My own title');
+});
+
+test('HN facts saved just before a crash become ready at the next start', (t) => {
+  const { store, hn } = setup(t);
+  store.saveDraft(hn, draft({ facts: ['one', 'two', 'three'] }));
+  assert.equal(finishInterruptedDrafts(store), 1);
+  const post = store.getPost(hn)!;
+  assert.deepEqual([post.status, post.title, post.body, post.note], ['ready', '', '', null]);
 });

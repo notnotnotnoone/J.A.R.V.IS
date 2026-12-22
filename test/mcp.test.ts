@@ -49,7 +49,7 @@ async function start(t: TestContext) {
     name, path: join(ROOT, 'no such folder', name), summary: 'Shut the lid',
     remoteUrl: `https://github.com/me/${name}`, media: ['docs/demo.gif'],
   });
-  return { store, connect, addRepo };
+  return { store, connect, addRepo, url };
 }
 
 async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
@@ -233,4 +233,28 @@ test('two clients can be connected at once', async (t) => {
   const [one, two] = await Promise.all([connect('one'), connect('two')]);
   const replies = await Promise.all([call(one, 'list_repos'), call(two, 'list_repos'), call(one, 'list_repos')]);
   for (const reply of replies) assert.equal(reply.data[0].name, 'clamshell');
+});
+
+test('an unknown session gets a 404', async (t) => {
+  const { url } = await start(t);
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-session-id': 'gone',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  await response.text();
+  assert.equal(response.status, 404);
+});
+
+test('only the sessions unused for longest are dropped', async (t) => {
+  const { connect } = await start(t);
+  const first = await connect();
+  const second = await connect();
+  for (let n = 0; n < 48; n++) await connect();
+  await call(first, 'list_repos');
+  await connect();
+  assert.equal((await call(first, 'list_repos')).failed, false);
+  await assert.rejects(call(second, 'list_repos'), /Session not found/);
 });

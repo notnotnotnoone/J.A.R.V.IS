@@ -12,6 +12,8 @@ import type { Store } from './store.ts';
 import type { Config, Platform, Repo } from './types.ts';
 
 const TASTE_LIMIT = 20;
+// Many clients exit without closing their session, so the ones unused for longest are dropped.
+const SESSION_LIMIT = 50;
 
 const RULES: Record<Platform, string> = {
   reddit: `${PLATFORM_NAMES.reddit}: a plain title, a body under 250 words, and one subreddit where this is on topic.`,
@@ -180,7 +182,11 @@ export function createMcpHandler(
   async function openSession(): Promise<StreamableHTTPServerTransport> {
     const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
-      onsessioninitialized: (id) => { sessions.set(id, transport); },
+      onsessioninitialized: (id) => {
+        sessions.set(id, transport);
+        const [oldest] = sessions.values();
+        if (sessions.size > SESSION_LIMIT) oldest.close().catch(console.error);
+      },
     });
     transport.onclose = () => {
       if (transport.sessionId) sessions.delete(transport.sessionId);
@@ -193,7 +199,12 @@ export function createMcpHandler(
     const id = req.headers['mcp-session-id'];
     if (id === undefined) return (await openSession()).handleRequest(req, res);
     const transport = sessions.get(String(id));
-    if (transport) return transport.handleRequest(req, res);
+    if (transport) {
+      // Last in the map means used last.
+      sessions.delete(String(id));
+      sessions.set(String(id), transport);
+      return transport.handleRequest(req, res);
+    }
     // Clients start a new session when they are told theirs is gone, for example after a restart.
     req.resume();
     res.writeHead(404, { 'content-type': 'application/json' });
