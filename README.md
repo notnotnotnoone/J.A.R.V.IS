@@ -131,7 +131,7 @@ Agents show up in the app after they connect. They can read repos, pitch campaig
 - It will not write for Hacker News. HN bans generated text, so for HN the app only gives facts and likely replies and you write the words. The server refuses a drafted HN title or body. You can type your own title and first comment in the app.
 - It will not ask for an API key. It runs on your Claude Code login, git and the public HN and GitHub APIs.
 - It will not send your data anywhere itself. Drafts are made by Claude through your own Claude Code login, so the repo text Claude reads goes to Anthropic like any Claude Code session. The app itself sends nothing anywhere except asking the public HN and GitHub APIs for your stats. The extension sends only to the app on this computer.
-- It will not let Claude edit your files or run commands. Claude runs in the repo folder with read-only file tools and without your global instructions, hooks or other MCP servers.
+- It will not let Claude edit your files or run commands. Claude runs with read-only file tools that only reach inside the repo folder, and without your global instructions, hooks or other MCP servers.
 - It will not make videos. If a repo has a `brag-output/` folder with an `.mp4`, the app adds a Launch pitch for it.
 
 ## Tests
