@@ -65,9 +65,20 @@ const actions = {
 
 export function connect() {
   let state = null;
+  let connected = false;
   let loading = false;
   let stale = false;
   const listeners = new Set();
+
+  function tell() {
+    if (state !== null) for (const fn of listeners) fn(state);
+  }
+
+  function lost() {
+    if (!connected) return;
+    connected = false;
+    tell();
+  }
 
   // One request at a time, so an older reply can never replace a newer one.
   async function load() {
@@ -82,11 +93,13 @@ export function connect() {
           next = await request('GET', '/api/state');
         } catch (error) {
           console.error(error);
+          lost();
           setTimeout(load, RETRY_DELAY);
           return;
         }
         state = next;
-        for (const fn of listeners) fn(state);
+        connected = true;
+        tell();
       }
     } finally {
       loading = false;
@@ -99,6 +112,7 @@ export function connect() {
     events.addEventListener('open', load);
     events.addEventListener('change', load);
     events.addEventListener('error', () => {
+      lost();
       // The browser retries a dropped connection itself, but gives up on a refused one.
       if (events.readyState === EventSource.CLOSED) setTimeout(listen, RETRY_DELAY);
     });
@@ -108,6 +122,10 @@ export function connect() {
   return {
     get state() {
       return state;
+    },
+    // Subscribers run when this changes too.
+    get connected() {
+      return connected;
     },
     subscribe(fn) {
       listeners.add(fn);

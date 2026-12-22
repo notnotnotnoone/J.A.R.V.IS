@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { connect } from '../web/client.js';
+
+class FakeEvents {
+  static CLOSED = 2;
+  static last;
+  readyState = 1;
+  handlers = {};
+  constructor() {
+    FakeEvents.last = this;
+  }
+  addEventListener(name, fn) {
+    this.handlers[name] = fn;
+  }
+}
+
+const settle = () => new Promise((done) => setImmediate(done));
+
+test('subscribers hear when the connection drops and when it returns', async (t) => {
+  let now = 0;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ now: ++now }));
+  globalThis.EventSource = FakeEvents;
+  t.after(() => delete globalThis.EventSource);
+
+  const client = connect();
+  const heard = [];
+  client.subscribe((state) => heard.push([state.now, client.connected]));
+  assert.equal(client.state, null);
+  assert.equal(client.connected, false);
+
+  const { handlers } = FakeEvents.last;
+  handlers.open();
+  await settle();
+  handlers.error();
+  handlers.error();
+  handlers.open();
+  await settle();
+  assert.deepEqual(heard, [[1, true], [1, false], [2, true]]);
+});
+
+test('nothing is announced before the first state has loaded', async () => {
+  globalThis.EventSource = FakeEvents;
+  const client = connect();
+  let calls = 0;
+  client.subscribe(() => calls++);
+  FakeEvents.last.handlers.error();
+  assert.equal(calls, 0);
+  delete globalThis.EventSource;
+});
