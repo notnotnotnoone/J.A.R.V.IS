@@ -212,6 +212,16 @@ test('markPosted stores url, externalId and postedAt', () => {
   });
 });
 
+test('correcting a link keeps the time it was posted', () => {
+  const { store, clock, x } = withPosts();
+  clock.at = 3000;
+  store.markPosted(x.id, { url: 'https://x.com/a/status/1', externalId: '1' });
+  clock.at = 9000;
+  const fixed = store.markPosted(x.id, { url: 'https://x.com/a/status/2', externalId: '2' });
+  assert.equal(fixed.externalId, '2');
+  assert.equal(fixed.postedAt, 3000);
+});
+
 test('a second post with the same platform and externalId throws', () => {
   const { store, repo, hn, x } = withPosts();
   const [b] = store.addPitches(repo.id, [pitch('B')]);

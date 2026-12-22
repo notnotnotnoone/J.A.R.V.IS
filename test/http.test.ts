@@ -444,22 +444,92 @@ test('a body over 1 MB gives 400', async (t) => {
   assert.deepEqual([reply.status, reply.data.error], [400, 'That request is too big']);
 });
 
-test('a chunked body over 1 MB gives 400', async (t) => {
-  const { port } = await start(t);
-  const status = await new Promise<number>((done, fail) => {
+function chunked(port: number, path: string, parts: string[]) {
+  return new Promise<{ status: number; error: string }>((done, fail) => {
     const request = http.request(
       {
-        host: '127.0.0.1', port, method: 'POST', path: '/api/repos',
+        host: '127.0.0.1', port, method: 'POST', path,
         headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
       },
-      (response) => {
-        response.resume();
-        done(response.statusCode!);
+      async (response) => {
+        const text = (await response.toArray()).join('');
+        done({ status: response.statusCode!, error: JSON.parse(text).error });
       },
     );
     request.on('error', fail);
-    request.write('a'.repeat(1024 * 1024));
-    request.end('a'.repeat(1024));
+    for (const part of parts) request.write(part);
+    request.end();
   });
-  assert.equal(status, 400);
+}
+
+test('a chunked body over 1 MB gives 400', async (t) => {
+  const { port } = await start(t);
+  const reply = await chunked(port, '/api/repos', ['{"paths":["', 'a'.repeat(1024 * 1024), '"]}']);
+  assert.deepEqual(reply, { status: 400, error: 'That request is too big' });
+});
+
+test('/mcp refuses a body without a length', async (t) => {
+  let calls = 0;
+  const { port } = await start(t, { mcp: async (_, res) => { calls++; res.end('{}'); } });
+  assert.deepEqual(await chunked(port, '/mcp', ['{}']), { status: 400, error: 'Send a content length' });
+  assert.equal(calls, 0);
+});
+
+test('another website cannot reach the API, even without an Origin', async (t) => {
+  const { call } = await start(t);
+  const get = async (path: string, site: string) =>
+    (await call('GET', path, { headers: { 'sec-fetch-site': site } })).status;
+  const scan = `/api/scan?dir=${encodeURIComponent(tempDir(t))}`;
+  for (const site of ['cross-site', 'same-site']) {
+    assert.equal(await get(scan, site), 403);
+    assert.equal(await get('/api/state', site), 403);
+    assert.equal(await get('/mcp', site), 403);
+    // Following a link to the app from another site is fine. The extension names itself in Origin.
+    assert.equal(await get('/', site), 200);
+    assert.equal(await get('/api/watch', site), 404);
+  }
+  assert.equal(await get(scan, 'same-origin'), 200);
+  assert.equal(await get(scan, 'none'), 200);
+});
+
+test('the page cannot be put in a frame', async (t) => {
+  const { port } = await start(t);
+  const response = await fetch(`http://127.0.0.1:${port}/`);
+  await response.text();
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+});
+
+test('keeping a campaign twice queues one draft job', async (t) => {
+  const { store, call } = await start(t);
+  const { pitched } = seed(store);
+  const draftJobs = () => store.listJobs().filter((job) => job.campaignId === pitched.id).length;
+  await call('POST', `/api/campaigns/${pitched.id}/keep`);
+  for (const job of store.listJobs()) store.setJob(job.id, { status: 'done' });
+  const before = draftJobs();
+  assert.equal(before, 1);
+  assert.equal((await call('POST', `/api/campaigns/${pitched.id}/keep`)).status, 200);
+  assert.equal(draftJobs(), before);
+});
+
+test('a closed event stream stops listening to the store', async (t) => {
+  const { store, port } = await start(t);
+  let listening = 0;
+  let stopped: () => void = () => {};
+  const gone = new Promise<void>((done) => { stopped = done; });
+  const onChange = store.onChange.bind(store);
+  store.onChange = (fn) => {
+    const stop = onChange(fn);
+    listening++;
+    return () => {
+      stop();
+      listening--;
+      stopped();
+    };
+  };
+  const abort = new AbortController();
+  await fetch(`http://127.0.0.1:${port}/api/events`, { signal: abort.signal });
+  assert.equal(listening, 1);
+  abort.abort();
+  await gone;
+  assert.equal(listening, 0);
 });

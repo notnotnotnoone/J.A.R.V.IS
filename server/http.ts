@@ -69,7 +69,10 @@ function send(res: http.ServerResponse, status: number, value: unknown): void {
 function allowed(req: http.IncomingMessage, path: string, port: number): boolean {
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   if (!hosts.includes(req.headers.host ?? '')) return false;
-  const { origin } = req.headers;
+  const { origin, 'sec-fetch-site': site } = req.headers;
+  // A plain GET from another website has no Origin, and reading an address can already do harm.
+  if (/^\/(api|mcp)(\/|$)/.test(path) && !EXTENSION_ROUTES.has(path)
+    && site !== undefined && site !== 'same-origin' && site !== 'none') return false;
   if (origin === undefined) return true;
   if (origin.startsWith('chrome-extension://')) return EXTENSION_ROUTES.has(path);
   return hosts.some((host) => origin === `http://${host}`);
@@ -127,15 +130,22 @@ function staticFile(root: string, path: string): string | null {
   return file;
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function serveStatic(res: http.ServerResponse, root: string, path: string): void {
   const file = staticFile(root, path);
-  if (file === null || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
-    throw new HttpError(404, 'Not found');
-  }
+  if (file === null || !isFile(file)) throw new HttpError(404, 'Not found');
   res.writeHead(200, {
     'content-type': CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'cache-control': 'no-cache',
     'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
   });
   res.end(readFileSync(file));
 }
@@ -236,9 +246,11 @@ export function createApp(deps: AppDeps): http.Server {
       return {};
     }],
     ['POST', /^\/api\/campaigns\/(\d+)\/keep$/, (id) => {
-      const campaign = store.keepCampaign(campaignOf(id).id);
-      queue('draft', campaign.repoId, campaign.id);
-      return campaign;
+      const campaign = campaignOf(id);
+      if (campaign.status === 'kept') return campaign;
+      const kept = store.keepCampaign(campaign.id);
+      queue('draft', kept.repoId, kept.id);
+      return kept;
     }],
     ['POST', /^\/api\/campaigns\/(\d+)\/reject$/, (id, body) => {
       const campaign = campaignOf(id);

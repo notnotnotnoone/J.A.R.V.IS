@@ -48,3 +48,18 @@ test('nothing is announced before the first state has loaded', async () => {
   assert.equal(calls, 0);
   delete globalThis.EventSource;
 });
+
+test('a listener that throws does not stop the others', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ now: 1 }));
+  const errors = t.mock.method(console, 'error', () => {});
+  globalThis.EventSource = FakeEvents;
+  t.after(() => delete globalThis.EventSource);
+  const client = connect();
+  let calls = 0;
+  client.subscribe(() => { throw new Error('broken view'); });
+  client.subscribe(() => calls++);
+  FakeEvents.last.handlers.open();
+  await settle();
+  assert.equal(calls, 1);
+  assert.equal(errors.mock.callCount(), 1);
+});

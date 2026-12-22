@@ -273,13 +273,15 @@ export class Store {
   }
 
   markPosted(postId: number, p: { url: string; externalId: string }): Post {
-    const { platform } = this.#post(postId);
+    const { platform, postedAt } = this.#post(postId);
     const other = this.#get(
       'SELECT id FROM posts WHERE platform = ? AND external_id = ? AND id <> ?', platform, p.externalId, postId,
     );
     if (other) throw new Error(`Post ${other.id} already has that link`);
     return this.#updatePost(postId, {
-      status: 'posted', url: p.url, external_id: p.externalId, posted_at: this.#now(),
+      status: 'posted', url: p.url, external_id: p.externalId,
+      // Correcting a link does not make the post newer.
+      posted_at: postedAt ?? this.#now(),
     });
   }
 

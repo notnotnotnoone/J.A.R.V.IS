@@ -68,10 +68,18 @@ export function connect() {
   let connected = false;
   let loading = false;
   let stale = false;
+  let retry;
   const listeners = new Set();
 
   function tell() {
-    if (state !== null) for (const fn of listeners) fn(state);
+    if (state === null) return;
+    for (const fn of listeners) {
+      try {
+        fn(state);
+      } catch (error) {
+        console.error(error);
+      }
+    }
   }
 
   function lost() {
@@ -94,7 +102,8 @@ export function connect() {
         } catch (error) {
           console.error(error);
           lost();
-          setTimeout(load, RETRY_DELAY);
+          clearTimeout(retry);
+          retry = setTimeout(load, RETRY_DELAY);
           return;
         }
         state = next;
