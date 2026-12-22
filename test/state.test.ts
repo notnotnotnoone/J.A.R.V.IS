@@ -127,7 +127,7 @@ test('today lists ready posts, then pitches, then stale stats, then failed jobs'
   const [hn] = keep(store, repo.id, 'New', ['hn']).posts;
   ready(store, hn.id);
   store.addPitches(repo.id, Array.from({ length: 8 }, (_, i) => pitch(`Idea ${i}`)));
-  const failed = store.enqueueJob('draft', repo.id, store.getPost(hn.id)!.campaignId);
+  const failed = store.enqueueJob('draft', repo.id, keep(store, repo.id, 'Stuck').campaign.id);
   store.setJob(failed.id, { status: 'failed', error: 'boom' });
   const failedPitch = store.enqueueJob('pitch', repo.id, null);
   store.setJob(failedPitch.id, { status: 'failed', error: 'boom' });
@@ -204,7 +204,7 @@ test('statsUrl opens the X profile of the newest posted link', () => {
   send('f', 'hn', '7', 'https://news.ycombinator.com/item?id=7');
 
   assert.deepEqual(urls(), {
-    reddit: 'https://www.reddit.com/comments/bbb',
+    reddit: 'https://www.reddit.com/user/me/submitted/',
     hn: 'https://news.ycombinator.com/item?id=7',
     x: 'https://x.com/dan',
   });
@@ -229,4 +229,16 @@ test('a campaign keeps its failed job while the repo is busy with another', () =
   assert.deepEqual(view.campaigns.map((c) => [c.name, c.job?.status, c.job?.error]), [
     ['One', 'failed', 'No quota'], ['Two', 'running', null],
   ]);
+});
+
+test('a failed draft job goes away once every post has a draft', () => {
+  const { store, build, repo } = setup();
+  const { campaign, posts } = keep(store, repo.id, 'One', ['hn', 'x']);
+  store.setJob(store.enqueueJob('draft', repo.id, campaign.id).id, { status: 'failed', error: 'Stopped' });
+  const failed = () => build().today.some((item) => item.kind === 'failed');
+  ready(store, posts[0].id);
+  assert.equal(failed(), true);
+  ready(store, posts[1].id);
+  assert.equal(failed(), false);
+  assert.equal(build().repos[0].job, null);
 });

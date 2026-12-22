@@ -9,6 +9,7 @@ import { startPolls } from './polls.ts';
 import { findProgram } from './programs.ts';
 import { createRunner } from './runner.ts';
 import { Store } from './store.ts';
+import { refreshRepo } from './track.ts';
 
 function quit(message: string): never {
   console.error(message);
@@ -51,6 +52,7 @@ server.listen(config.port, '127.0.0.1', () => {
   // Only now, so a second copy that cannot listen leaves the first one's jobs alone.
   store.failInterruptedJobs();
   finishInterruptedDrafts(store);
+  for (const repo of store.listRepos()) refreshRepo(store, repo);
   console.log(`J.A.R.V.I.S. is at http://localhost:${(server.address() as AddressInfo).port}`);
 });
 

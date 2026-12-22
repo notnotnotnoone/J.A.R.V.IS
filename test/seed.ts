@@ -54,7 +54,7 @@ export async function startSeeded(scenario: Scenario = 'full') {
   const add = (name: string): Repo => store.addRepo(readRepo(join(projects, name)));
   const keep = (repo: Repo, name: string, platforms: Platform[], kind: 'text' | 'launch' = 'text') => {
     const [pitched] = store.addPitches(repo.id, [
-      { name, gist: `${name}: ${repo.summary}`, evidence: 'README.md', platforms, kind },
+      { name, gist: `${name}: ${repo.summary}`, evidence: kind === 'launch' ? 'brag-output/brag.mp4' : 'README.md', platforms, kind },
     ]);
     const campaign = store.keepCampaign(pitched.id);
     return { campaign, posts: store.listPosts(campaign.id) };

@@ -414,3 +414,17 @@ test('two repos never share a name', () => {
   const names = ['/a/shop', '/b/shop', '/c/Shop'].map((path) => store.addRepo({ ...repoInput, name: path.slice(3), path }).name);
   assert.deepEqual(names, ['shop', 'shop 2', 'Shop 3']);
 });
+
+test('a corrected link drops the numbers of the page it pointed to', () => {
+  const store = new Store(':memory:');
+  const repo = store.addRepo({ name: 'a', path: '/a', summary: '', remoteUrl: null, media: [] });
+  const [pitched] = store.addPitches(repo.id, [{ name: 'A', gist: 'g', evidence: 'e', platforms: ['hn'] }]);
+  store.keepCampaign(pitched.id);
+  const [post] = store.listPosts();
+  store.markPosted(post.id, { url: 'https://news.ycombinator.com/item?id=1', externalId: '1' });
+  store.addStat({ postId: post.id, score: 900, comments: 9, views: null, source: 'api' });
+  store.markPosted(post.id, { url: 'https://news.ycombinator.com/item?id=1', externalId: '1' });
+  assert.equal(store.latestStat(post.id)!.score, 900);
+  store.markPosted(post.id, { url: 'https://news.ycombinator.com/item?id=2', externalId: '2' });
+  assert.equal(store.latestStat(post.id), null);
+});

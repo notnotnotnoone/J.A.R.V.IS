@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync, lstatSync, readdirSync, readFileSync, statSync, type Dirent,
+  existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync, type Dirent,
 } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, join, resolve, sep } from 'node:path';
 import { findProgram } from './programs.ts';
 
 export interface FoundRepo { name: string; path: string; summary: string; hasReadme: boolean }
@@ -24,7 +25,8 @@ const MEDIA_TYPES = new Map([
 function git(cwd: string, args: string[]): string {
   const program = findProgram('git');
   if (program === null) throw new Error('Git is not installed or not on PATH');
-  return execFileSync(program, args, {
+  // A repo's own config can name a program for git to run as its file monitor.
+  return execFileSync(program, ['-c', 'core.fsmonitor=false', ...args], {
     cwd,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],
@@ -141,7 +143,10 @@ function readReadme(repoPath: string): { summary: string; hasReadme: boolean } {
   );
   if (readme === undefined) return { summary: '', hasReadme: false };
   try {
-    const text = readFileSync(join(repoPath, readme.name), 'utf8');
+    const file = realpathSync(join(repoPath, readme.name));
+    // A link may point anywhere on the disk.
+    if (!file.startsWith(realpathSync(repoPath) + sep)) return { summary: '', hasReadme: true };
+    const text = readFileSync(file, 'utf8');
     return { summary: summarize(text), hasReadme: true };
   } catch {
     return { summary: '', hasReadme: true };
@@ -156,7 +161,13 @@ function compareRepos(a: FoundRepo, b: FoundRepo): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
 
-export function findRepos(dir: string, maxDepth = DEFAULT_DEPTH): FoundRepo[] {
+// Accepts what people paste: quotes from "Copy as path", and ~ for the home folder.
+function typedFolder(text: string): string {
+  return text.trim().replace(/^"(.*)"$/, '$1').replace(/^~(?=$|[\\/])/, () => homedir());
+}
+
+export function findRepos(typed: string, maxDepth = DEFAULT_DEPTH): FoundRepo[] {
+  const dir = typedFolder(typed);
   let isDirectory = false;
   try {
     isDirectory = statSync(dir).isDirectory();

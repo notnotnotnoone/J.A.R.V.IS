@@ -78,15 +78,26 @@ export function createRunner(deps: {
     }));
     const args = [
       ...command.args, '-p', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config',
-      '--mcp-config', mcpFile, '--tools', 'Read,Glob,Grep', '--allowedTools', 'Read,Glob,Grep,mcp__jarvis',
+      '--mcp-config', mcpFile, '--tools', 'Read,Glob,Grep', 
+      // Reading inside the repo needs no permission. Allowing Read here would open the whole disk.
+      '--allowedTools', 'mcp__jarvis',
       ...(config.claudeModel ? ['--model', config.claudeModel] : []),
     ];
 
+    const gitSettings = Number(process.env.GIT_CONFIG_COUNT) || 0;
     return new Promise((done) => {
       const child = spawn(command.file, args, {
         cwd: repo.path,
-        // The second one stops Windows from running programs out of the repo folder.
-        env: { ...process.env, MCP_TOOL_TIMEOUT: TOOL_TIMEOUT, NoDefaultCurrentDirectoryInExePath: '1' },
+        env: {
+          ...process.env,
+          MCP_TOOL_TIMEOUT: TOOL_TIMEOUT,
+          // Stops Windows from running programs out of the repo folder.
+          NoDefaultCurrentDirectoryInExePath: '1',
+          // Stops git from running a program that the repo's own config names.
+          GIT_CONFIG_COUNT: String(gitSettings + 1),
+          [`GIT_CONFIG_KEY_${gitSettings}`]: 'core.fsmonitor',
+          [`GIT_CONFIG_VALUE_${gitSettings}`]: 'false',
+        },
         windowsHide: true,
         detached: process.platform !== 'win32',
         stdio: 'pipe',

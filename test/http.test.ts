@@ -319,9 +319,9 @@ test('POST /api/posts/:id/posted saves the link', async (t) => {
   const send = (id: number, url: unknown) => call('POST', `/api/posts/${id}/posted`, { body: { url } });
 
   const wrong = await send(reddit.id, 'https://x.com/dan/status/1');
-  assert.deepEqual([wrong.status, wrong.data.error], [400, 'That is not a Reddit post link']);
-  assert.equal((await send(hn.id, 'nonsense')).data.error, 'That is not a HN post link');
-  assert.equal((await send(x.id, 5)).data.error, 'That is not a X post link');
+  assert.deepEqual([wrong.status, wrong.data.error], [400, 'That link is not a post on Reddit']);
+  assert.equal((await send(hn.id, 'nonsense')).data.error, 'That link is not a post on HN');
+  assert.equal((await send(x.id, 5)).data.error, 'That link is not a post on X');
 
   assert.equal((await send(reddit.id, 'old.reddit.com/r/windows/comments/AbC/x/')).status, 200);
   assert.partialDeepStrictEqual(store.getPost(reddit.id), {
@@ -531,4 +531,51 @@ test('a closed event stream stops listening to the store', async (t) => {
   abort.abort();
   await gone;
   assert.equal(listening, 0);
+});
+
+test('pitching picks up a video and a remote that came after the repo was added', async (t) => {
+  const dir = gitRepo(tempDir(t), 'later');
+  const { store, call } = await start(t);
+  await call('POST', '/api/repos', { body: { paths: [dir] } });
+  const [{ id }] = store.listRepos();
+  store.updateRepo(id, { summary: 'From Claude' });
+  const pitch = () => call('POST', `/api/repos/${id}/pitch`);
+  await pitch();
+  assert.deepEqual(store.listCampaigns(id), []);
+
+  write(join(dir, 'brag-output', 'brag.mp4'));
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/a/b.git'], { cwd: dir });
+  await pitch();
+  assert.partialDeepStrictEqual(store.getRepo(id), {
+    name: 'later', summary: 'From Claude', remoteUrl: 'https://github.com/a/b', media: ['brag-output/brag.mp4'],
+  });
+  const [launch] = store.listCampaigns(id);
+  assert.deepEqual([launch.kind, launch.evidence], ['launch', 'brag-output/brag.mp4']);
+
+  store.rejectCampaign(launch.id, null);
+  await pitch();
+  assert.equal(store.listCampaigns(id).length, 1);
+
+  rmSync(dir, { recursive: true, force: true });
+  await pitch();
+  assert.equal(store.getRepo(id)!.media.length, 1);
+});
+
+test('events tell the page to look again as time passes', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { port } = await start(t);
+  const seen = await new Promise<string>((done, fail) => {
+    const request = http.get({ host: '127.0.0.1', port, path: '/api/events' }, (response) => {
+      let text = '';
+      response.on('data', (chunk) => {
+        text += chunk;
+        if (text.includes('event: change')) {
+          request.destroy();
+          done(text);
+        } else t.mock.timers.tick(60_000);
+      });
+    });
+    request.on('error', fail);
+  });
+  assert.match(seen, /^event: change$/m);
 });

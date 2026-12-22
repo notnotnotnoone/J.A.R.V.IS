@@ -25,6 +25,7 @@ appendFileSync(record, `${JSON.stringify({
   cwd: process.cwd(),
   stdin,
   toolTimeout: process.env.MCP_TOOL_TIMEOUT,
+  git: ['KEY', 'VALUE'].map((part) => process.env[`GIT_CONFIG_${part}_${process.env.GIT_CONFIG_COUNT - 1}`]),
   pid: process.pid,
   childPid,
 })}\n`);

@@ -13,7 +13,7 @@ import type { Config, Job, Pitch } from '../server/types.ts';
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-claude.mjs');
 
 interface Run {
-  args: string[]; cwd: string; stdin: string; toolTimeout: string; pid: number; childPid: number | null;
+  args: string[]; cwd: string; stdin: string; toolTimeout: string; git: string[]; pid: number; childPid: number | null;
 }
 
 const pitch = (name: string): Pitch => ({ name, gist: `${name} gist`, evidence: 'README.md', platforms: ['reddit', 'x'] });
@@ -112,11 +112,12 @@ test('runs a queued job with the right arguments, folder and stdin', async (t) =
   const mcpFile = join(config.dataDir, 'mcp.json');
   assert.deepEqual(run.args, [
     '-p', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcpFile,
-    '--tools', 'Read,Glob,Grep', '--allowedTools', 'Read,Glob,Grep,mcp__jarvis',
+    '--tools', 'Read,Glob,Grep', '--allowedTools', 'mcp__jarvis',
   ]);
   assert.equal(run.cwd, repo.path);
   assert.equal(run.stdin, pitchPrompt(repo));
   assert.equal(run.toolTimeout, '300000');
+  assert.deepEqual(run.git, ['core.fsmonitor', 'false']);
   assert.deepEqual(JSON.parse(readFileSync(mcpFile, 'utf8')), {
     mcpServers: { jarvis: { type: 'http', url: 'http://127.0.0.1:5151/mcp' } },
   });

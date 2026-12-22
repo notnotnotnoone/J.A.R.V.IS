@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  PLATFORM_NAMES, clipboardText, compareToAverage, cooldownUntil, metric, parsePostUrl,
+  PLATFORM_NAMES, clipboardText, compareToAverage, cooldownUntil, parsePostUrl,
   staleSince, submitLink,
 } from '../server/platforms.ts';
 import type { Platform, Post, Stat } from '../server/types.ts';
@@ -222,17 +222,21 @@ test('a cooldown uses the latest posted time and the platform hours', () => {
   assert.equal(cooldownUntil(candidate, [candidate, gone], HOURS, NOW), null);
 });
 
-test('metric picks the number each platform uses', () => {
-  assert.equal(metric('x', stat(1, { views: 120, score: 5 })), 120);
-  assert.equal(metric('x', stat(1, { views: null, score: 5 })), 5);
-  assert.equal(metric('x', stat(1, { views: 0, score: 5 })), 0);
-  assert.equal(metric('x', stat(1, { views: null, score: null })), null);
-  assert.equal(metric('reddit', stat(1, { score: 12, views: 99 })), 12);
-  assert.equal(metric('reddit', stat(1, { score: null, views: 99 })), null);
-  assert.equal(metric('hn', stat(1, { score: 7, views: 99 })), 7);
-  for (const platform of ['reddit', 'hn', 'x'] as const) {
-    assert.equal(metric(platform, null), null);
-  }
+test('compareToAverage never compares X views with likes', () => {
+  const [seen, plain, other] = [1, 2, 3].map((id) => post({ id, platform: 'x' }));
+  const all = [seen, plain, other];
+  const stats = statsOf([
+    stat(1, { views: 5000, score: 40 }), stat(2, { score: 40 }), stat(3, { views: 2500, score: 10 }),
+  ]);
+  assert.equal(compareToAverage(seen, all, stats), 2);
+  assert.equal(compareToAverage(plain, all, stats), 1.6);
+  assert.equal(compareToAverage(seen, [seen, plain], stats), 1);
+  assert.equal(compareToAverage(seen, [seen, plain], statsOf([stat(1, { views: 9 }), stat(2, { score: 4 })])), null);
+});
+
+test('compareToAverage ignores views outside X', () => {
+  const [a, b] = [1, 2].map((id) => post({ id, platform: 'reddit' }));
+  assert.equal(compareToAverage(a, [a, b], statsOf([stat(1, { views: 9 }), stat(2, { views: 3 })])), null);
 });
 
 test('compareToAverage divides this post by the mean of other posted posts', () => {

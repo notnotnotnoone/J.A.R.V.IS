@@ -56,6 +56,8 @@ function shownJob(jobs: Job[]): JobView | null {
 }
 
 function statsUrl(platform: Platform, posted: Post[]): string {
+  // The page that lists every post, so one visit syncs them all.
+  if (platform === 'reddit') return STATS_FALLBACK.reddit;
   const newestFirst = posted.toSorted((a, b) => b.postedAt! - a.postedAt!);
   for (const post of newestFirst) {
     const link = parsePostUrl(post.url ?? '');
@@ -89,7 +91,10 @@ export function buildState(store: Store, config: Config, views: string[], now: n
   const repos = store.listRepos();
   const campaigns = repos.flatMap((repo) => store.listCampaigns(repo.id));
   const posts = store.listPosts();
-  const jobs = currentJobs(store.listJobs());
+  const drafting = new Set(posts.filter((p) => p.status === 'drafting').map((p) => p.campaignId));
+  const jobs = currentJobs(store.listJobs())
+    // Nothing is left to retry once every post has its draft, whoever wrote it.
+    .filter((job) => job.status !== 'failed' || job.kind !== 'draft' || drafting.has(job.campaignId!));
   const stats = new Map(posts.map((post) => [post.id, store.latestStat(post.id)]));
   const statOf = (id: number) => stats.get(id) ?? null;
 

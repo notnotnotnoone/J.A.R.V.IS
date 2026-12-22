@@ -130,7 +130,7 @@ function counts(repo) {
 
 function AllRepos({ state, actions, run, go, close }) {
   const remove = (repo) => {
-    if (window.confirm(`Remove ${repo.name} from the app? The folder stays`)) run(() => actions.removeRepo(repo.id));
+    if (window.confirm(`Remove ${repo.name}? Its campaigns, posts and stats are deleted. The folder stays`)) run(() => actions.removeRepo(repo.id));
   };
   return html`
     <${Head} title="All repos" close=${close} />
@@ -211,7 +211,7 @@ function Repo({ repo, actions, run, go, close }) {
       const gone = rejected[pitch.id];
       return html`
         <div class=${`row pitch${gone ? ' off' : ''}`} key=${pitch.id} tabindex="-1">
-          <span class="name">${pitch.name}</span>
+          <span class="name">${pitch.name}${pitch.kind === 'launch' && html` <${Tag} kind="video">video<//>`}</span>
           <span class="acts">
             ${!gone && html`
               <button class="btn" onClick=${() => reject(pitch)}>Reject</button>
@@ -265,7 +265,24 @@ function Drafting({ campaign, actions, run }) {
     <div class="g"><button class="btn dark" onClick=${() => run(() => actions.draft(campaign.id))}>Try again</button></div>`;
 }
 
-function Ready({ state, campaign, post, connected, actions, run }) {
+function LiveLink({ label, note, post, actions, run, done }) {
+  const [link, setLink] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    if (await run(() => actions.markPosted(post.id, link))) done?.();
+  };
+  return html`
+    <form class="after" onSubmit=${submit}>
+      <label for="link">${label}</label>
+      <div class="g">
+        <input id="link" value=${link} onInput=${(e) => setLink(e.currentTarget.value)} spellcheck=${false} />
+        <button class="btn" type="submit">Done</button>
+      </div>
+      ${note && html`<p class="quiet">${note}</p>`}
+    </form>`;
+}
+
+function Ready({ state, repo, campaign, post, connected, actions, run }) {
   const hn = post.platform === 'hn';
   const reddit = post.platform === 'reddit';
   const name = platformName(state, post.platform);
@@ -276,7 +293,6 @@ function Ready({ state, campaign, post, connected, actions, run }) {
   const body = field('body', post.body);
   const [shown, setShown] = useState(null);
   const [byHand, setByHand] = useState(null);
-  const [link, setLink] = useState('');
   const copyBox = useRef(null);
   useLayoutEffect(() => {
     copyBox.current?.select();
@@ -296,10 +312,7 @@ function Ready({ state, campaign, post, connected, actions, run }) {
       }
     });
   };
-  const done = (event) => {
-    event.preventDefault();
-    run(() => actions.markPosted(post.id, link));
-  };
+  const video = campaign.kind === 'launch' && repo.media.includes(campaign.evidence);
   const toggle = (what) => () => setShown(shown === what ? null : what);
   const differs = post.agentBody !== '' && (post.agentBody !== body.text || (reddit && post.agentTitle !== title.text));
 
@@ -319,8 +332,9 @@ function Ready({ state, campaign, post, connected, actions, run }) {
     <div class="g">
       <button class="btn dark" onClick=${open}>Copy and open ${name}</button>
       ${!hn && differs && html`<button class="btn" aria-expanded=${shown === 'draft'} onClick=${toggle('draft')}>Agent draft</button>`}
-      ${!hn && post.replies.length > 0 && html`
+      ${post.replies.length > 0 && html`
         <button class="btn" aria-expanded=${shown === 'replies'} onClick=${toggle('replies')}>Likely replies</button>`}
+      ${video && html`<button class="btn" onClick=${() => run(() => actions.reveal(repo.id, campaign.evidence))}>Show video</button>`}
     </div>
     ${byHand !== null && html`<textarea class="after" rows="6" readonly aria-label="Text to copy" value=${byHand}
       ref=${copyBox}></textarea>`}
@@ -330,19 +344,13 @@ function Ready({ state, campaign, post, connected, actions, run }) {
         <p>${post.agentBody}</p>
       </div>`}
     ${shown === 'replies' && html`<${Replies} replies=${post.replies} />`}
-    ${post.openedAt !== null && html`
-      <form class="after" onSubmit=${done}>
-        <label for="link">Paste the live link</label>
-        <div class="g">
-          <input id="link" value=${link} onInput=${(e) => setLink(e.currentTarget.value)} spellcheck=${false} />
-          <button class="btn" type="submit">Done</button>
-        </div>
-        <p class="quiet">The extension saves this for you if it is installed</p>
-      </form>`}`;
+    ${post.openedAt !== null && html`<${LiveLink} label="Paste the live link" post=${post} actions=${actions} run=${run}
+      note="The extension saves this for you if it is installed" />`}`;
 }
 
-function Posted({ state, post }) {
+function Posted({ state, post, actions, run }) {
   const [replies, setReplies] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const name = platformName(state, post.platform);
   const numbers = [['Score', post.score], ['Comments', post.comments], ['Views', post.views]];
   return html`
@@ -355,7 +363,10 @@ function Posted({ state, post }) {
       ${isWeb(post.url) && html`<button class="btn" onClick=${() => openLink(post.url)}>Open post</button>`}
       ${post.replies.length > 0 && html`
         <button class="btn" aria-expanded=${replies} onClick=${() => setReplies(!replies)}>Likely replies</button>`}
+      <button class="btn" aria-expanded=${fixing} onClick=${() => setFixing(!fixing)}>Change link</button>
     </div>
+    ${fixing && html`<${LiveLink} label="Paste the right link" post=${post} actions=${actions} run=${run}
+      done=${() => setFixing(false)} />`}
     ${replies && html`<${Replies} replies=${post.replies} />`}`;
 }
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
-  closeSync, copyFileSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync,
+  closeSync, copyFileSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { findRepos, readRepo, recentCommits } from '../server/repos.ts';
@@ -381,4 +381,45 @@ test('a git program inside the repo is never run', { skip: process.platform !== 
     if (protection !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = protection;
   });
   assert.equal(recentCommits(repo).length, 1);
+});
+
+test('a program named in the config of a repo is never run', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'planted');
+  write(join(repo, 'demo.gif'));
+  const marker = join(dir, 'ran').replaceAll('\\', '/');
+  git(repo, ['config', 'core.fsmonitor', `echo ran > "${marker}"; false`]);
+  // Git itself does run it, or this test would prove nothing.
+  git(repo, ['ls-files', '--others']);
+  assert.equal(existsSync(marker), true);
+  rmSync(marker);
+  assert.deepEqual(readRepo(repo).media, ['demo.gif']);
+  recentCommits(repo);
+  assert.equal(existsSync(marker), false);
+});
+
+test('a README that links out of the repo is not read', (t) => {
+  const dir = tempDir(t);
+  const repo = initRepo(dir, 'linked');
+  write(join(dir, 'secret.md'), 'A secret\n');
+  write(join(repo, 'docs', 'README.md'), 'Inside the repo\n');
+  const link = (target: string) => {
+    rmSync(join(repo, 'README.md'), { force: true });
+    symlinkSync(target, join(repo, 'README.md'), 'file');
+  };
+  try {
+    link(join(dir, 'secret.md'));
+  } catch {
+    return t.skip('This user may not make links');
+  }
+  assert.equal(readRepo(repo).summary, '');
+  link(join(repo, 'docs', 'README.md'));
+  assert.equal(readRepo(repo).summary, 'Inside the repo');
+});
+
+test('the folder can be typed in quotes, or from the home folder', (t) => {
+  const dir = tempDir(t);
+  initRepo(dir, 'one');
+  assert.deepEqual(findRepos(` "${dir}" `).map((repo) => repo.name), ['one']);
+  assert.throws(() => findRepos('~/no such folder'), { message: `No folder at ${homedir()}/no such folder` });
 });

@@ -109,29 +109,22 @@ export function cooldownUntil(
   return until > now ? until : null;
 }
 
-export function metric(platform: Platform, stat: Stat | null): number | null {
-  if (stat === null) return null;
-  if (platform === 'x') return stat.views ?? stat.score;
-  return stat.score;
-}
-
 export function compareToAverage(
   post: Post,
   all: Post[],
   statOf: (id: number) => Stat | null,
 ): number | null {
-  const own = metric(post.platform, statOf(post.id));
-  if (own === null) return null;
-  const values: number[] = [];
-  for (const other of all) {
-    if (other.id === post.id || other.platform !== post.platform || other.status !== 'posted') continue;
-    const value = metric(other.platform, statOf(other.id));
-    if (value !== null) values.push(value);
+  const others = all.filter((other) =>
+    other.id !== post.id && other.platform === post.platform && other.status === 'posted');
+  // X does not always show views. Views are only compared with views, and likes with likes.
+  for (const key of post.platform === 'x' ? ['views', 'score'] as const : ['score'] as const) {
+    const own = statOf(post.id)?.[key] ?? null;
+    const values = others.map((other) => statOf(other.id)?.[key] ?? null).filter((value) => value !== null);
+    if (own === null || values.length === 0) continue;
+    const mean = values.reduce((total, value) => total + value, 0) / values.length;
+    return mean === 0 ? null : Math.round((own / mean) * 10) / 10;
   }
-  if (values.length === 0) return null;
-  const mean = values.reduce((total, value) => total + value, 0) / values.length;
-  if (mean === 0) return null;
-  return Math.round((own / mean) * 10) / 10;
+  return null;
 }
 
 export function staleSince(

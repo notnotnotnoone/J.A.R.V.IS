@@ -5,9 +5,10 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { observe, SeenItem, watchList } from './observe.ts';
 import { clipboardText, parsePostUrl, PLATFORM_NAMES, submitLink } from './platforms.ts';
-import { findRepos, readRepo } from './repos.ts';
+import { findRepos } from './repos.ts';
 import { buildState } from './state.ts';
 import type { Store } from './store.ts';
+import { refreshRepo, trackRepo } from './track.ts';
 import type { Campaign, Config, JobKind, Post, Repo } from './types.ts';
 
 export interface AppDeps {
@@ -19,7 +20,7 @@ export interface AppDeps {
 
 const MAX_BODY = 1024 * 1024;
 const CHANGE_DELAY = 100;
-const HEARTBEAT = 25_000;
+const REFRESH = 60_000;
 const EXTENSION_ROUTES = new Set(['/api/watch', '/api/observe']);
 
 const LIBRARIES: Record<string, string> = {
@@ -156,17 +157,19 @@ function events(res: http.ServerResponse, store: Store): void {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
   res.write(': connected\n\n');
   let pending: NodeJS.Timeout | undefined;
+  const tell = () => res.write('event: change\ndata: {}\n\n');
   const stop = store.onChange(() => {
     pending ??= setTimeout(() => {
       pending = undefined;
-      res.write('event: change\ndata: {}\n\n');
+      tell();
     }, CHANGE_DELAY);
   });
-  const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT);
+  // Time alone changes the state too: cooldowns end and stats go stale.
+  const refresh = setInterval(tell, REFRESH);
   res.on('close', () => {
     stop();
     clearTimeout(pending);
-    clearInterval(heartbeat);
+    clearInterval(refresh);
   });
 }
 
@@ -189,14 +192,7 @@ function addRepos(store: Store, paths: string[]): Repo[] {
   const added: Repo[] = [];
   for (const path of paths) {
     if (trackedFolders(store).has(folderKey(path))) continue;
-    const found = readRepo(path);
-    const repo = store.addRepo(found);
-    added.push(repo);
-    if (found.launchVideo === null) continue;
-    store.addPitches(repo.id, [{
-      name: 'Launch', gist: repo.summary || 'Launch video', evidence: found.launchVideo,
-      platforms: ['reddit', 'hn', 'x'], kind: 'launch',
-    }]);
+    added.push(trackRepo(store, path));
   }
   return added;
 }
@@ -239,7 +235,11 @@ export function createApp(deps: AppDeps): http.Server {
       store.removeRepo(repoOf(id).id);
       return {};
     }],
-    ['POST', /^\/api\/repos\/(\d+)\/pitch$/, (id) => queue('pitch', repoOf(id).id, null)],
+    ['POST', /^\/api\/repos\/(\d+)\/pitch$/, (id) => {
+      const repo = repoOf(id);
+      refreshRepo(store, repo);
+      return queue('pitch', repo.id, null);
+    }],
     ['POST', /^\/api\/repos\/(\d+)\/reveal$/, (id, body) => {
       const repo = repoOf(id);
       const { file } = parse(RevealFile, body, 'Name a file');
@@ -280,7 +280,7 @@ export function createApp(deps: AppDeps): http.Server {
     }],
     ['POST', /^\/api\/posts\/(\d+)\/posted$/, (id, body) => {
       const post = postOf(id);
-      const message = `That is not a ${PLATFORM_NAMES[post.platform]} post link`;
+      const message = `That link is not a post on ${PLATFORM_NAMES[post.platform]}`;
       const link = parsePostUrl(parse(PostedLink, body, message).url);
       if (link?.platform !== post.platform) throw new HttpError(400, message);
       return store.markPosted(post.id, { url: link.url, externalId: link.externalId });
