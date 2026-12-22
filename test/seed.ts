@@ -9,6 +9,7 @@ import { createApp } from '../server/http.ts';
 import { readRepo } from '../server/repos.ts';
 import { Store } from '../server/store.ts';
 import type { Config, Platform, Repo } from '../server/types.ts';
+import { listen } from './listen.ts';
 
 export type Scenario = 'full' | 'empty' | 'many';
 
@@ -126,7 +127,7 @@ export async function startSeeded(scenario: Scenario = 'full') {
   const server = createApp({
     store, config, root: join(import.meta.dirname, '..'), onJob: () => {}, reveal: (file) => revealed.push(file),
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await listen(server);
   const stop = () => {
     server.closeAllConnections();
     server.close();

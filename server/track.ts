@@ -23,6 +23,10 @@ export function trackRepo(store: Store, path: string): Repo {
 export function refreshRepo(store: Store, repo: Repo): void {
   if (!existsSync(join(repo.path, '.git'))) return;
   const found = readRepo(repo.path);
-  store.updateRepo(repo.id, { media: found.media, remoteUrl: found.remoteUrl ?? repo.remoteUrl });
+  store.updateRepo(repo.id, {
+    // Nothing found can also mean that git failed, so what is known stays.
+    media: found.media.length ? found.media : repo.media,
+    remoteUrl: found.remoteUrl ?? repo.remoteUrl,
+  });
   pitchLaunch(store, repo, found);
 }

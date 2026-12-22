@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { makeHumanizer } from '../server/humanize.ts';
+import { listen } from './listen.ts';
 
 // A command line for a Node script, in a folder with spaces and non-ASCII characters.
 function script(t: TestContext, source: string): { command: string; dir: string } {
@@ -25,7 +26,7 @@ process.stdin.on('end', () => process.stdout.write('\\n  ' + text.toUpperCase() 
 
 async function serve(t: TestContext, handler: http.RequestListener): Promise<string> {
   const server = http.createServer(handler);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await listen(server);
   t.after(() => {
     server.closeAllConnections();
     server.close();

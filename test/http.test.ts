@@ -9,6 +9,7 @@ import { test, type TestContext } from 'node:test';
 import { createApp, type AppDeps } from '../server/http.ts';
 import { Store } from '../server/store.ts';
 import type { Config, Platform } from '../server/types.ts';
+import { listen } from './listen.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -45,7 +46,7 @@ async function start(t: TestContext, extra: Partial<AppDeps> = {}) {
   const store = new Store(':memory:');
   let jobs = 0;
   const server = createApp({ store, config, root: ROOT, onJob: () => { jobs++; }, ...extra });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await listen(server);
   t.after(() => {
     server.closeAllConnections();
     server.close();
@@ -556,12 +557,20 @@ test('pitching picks up a video and a remote that came after the repo was added'
   await pitch();
   assert.equal(store.listCampaigns(id).length, 1);
 
+  // Git refuses to work in a repo with a broken config.
+  writeFileSync(join(dir, '.git', 'config'), '[broken');
+  rmSync(join(dir, 'brag-output'), { recursive: true });
+  await pitch();
+  assert.partialDeepStrictEqual(store.getRepo(id), {
+    remoteUrl: 'https://github.com/a/b', media: ['brag-output/brag.mp4'],
+  });
+
   rmSync(dir, { recursive: true, force: true });
   await pitch();
   assert.equal(store.getRepo(id)!.media.length, 1);
 });
 
-test('events tell the page to look again as time passes', async (t) => {
+test('events tell the page to look again as time passes', { timeout: 10_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { port } = await start(t);
   const seen = await new Promise<string>((done, fail) => {

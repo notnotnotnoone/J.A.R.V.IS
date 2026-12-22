@@ -116,15 +116,13 @@ export function compareToAverage(
 ): number | null {
   const others = all.filter((other) =>
     other.id !== post.id && other.platform === post.platform && other.status === 'posted');
-  // X does not always show views. Views are only compared with views, and likes with likes.
-  for (const key of post.platform === 'x' ? ['views', 'score'] as const : ['score'] as const) {
-    const own = statOf(post.id)?.[key] ?? null;
-    const values = others.map((other) => statOf(other.id)?.[key] ?? null).filter((value) => value !== null);
-    if (own === null || values.length === 0) continue;
-    const mean = values.reduce((total, value) => total + value, 0) / values.length;
-    return mean === 0 ? null : Math.round((own / mean) * 10) / 10;
-  }
-  return null;
+  // X does not always show views. Likes are no stand-in for them, so those posts are left out.
+  const key = post.platform === 'x' ? 'views' : 'score';
+  const own = statOf(post.id)?.[key] ?? null;
+  const values = others.map((other) => statOf(other.id)?.[key] ?? null).filter((value) => value !== null);
+  if (own === null || values.length === 0) return null;
+  const mean = values.reduce((total, value) => total + value, 0) / values.length;
+  return mean === 0 ? null : Math.round((own / mean) * 10) / 10;
 }
 
 export function staleSince(

@@ -5,6 +5,7 @@ import { createApp } from '../server/http.ts';
 import { matchText, observe, watchList, type Seen } from '../server/observe.ts';
 import { Store } from '../server/store.ts';
 import type { Config, Platform, Post } from '../server/types.ts';
+import { listen } from './listen.ts';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -172,7 +173,7 @@ async function serve(t: TestContext) {
     staleHours: 48, humanizer: { command: null, url: null },
   };
   const server = createApp({ store: env.store, config, root: process.cwd(), onJob: () => {} });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await listen(server);
   t.after(() => {
     server.closeAllConnections();
     server.close();

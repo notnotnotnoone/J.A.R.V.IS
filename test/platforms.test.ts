@@ -229,9 +229,8 @@ test('compareToAverage never compares X views with likes', () => {
     stat(1, { views: 5000, score: 40 }), stat(2, { score: 40 }), stat(3, { views: 2500, score: 10 }),
   ]);
   assert.equal(compareToAverage(seen, all, stats), 2);
-  assert.equal(compareToAverage(plain, all, stats), 1.6);
-  assert.equal(compareToAverage(seen, [seen, plain], stats), 1);
-  assert.equal(compareToAverage(seen, [seen, plain], statsOf([stat(1, { views: 9 }), stat(2, { score: 4 })])), null);
+  assert.equal(compareToAverage(plain, all, stats), null);
+  assert.equal(compareToAverage(seen, [seen, plain], stats), null);
 });
 
 test('compareToAverage ignores views outside X', () => {

@@ -8,6 +8,7 @@ import { createApp } from '../server/http.ts';
 import { createMcpHandler } from '../server/mcp.ts';
 import { Store } from '../server/store.ts';
 import type { Config, Pitch } from '../server/types.ts';
+import { listen } from './listen.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -29,7 +30,7 @@ async function start(t: TestContext) {
   const server = createApp({
     store, config, root: ROOT, onJob: () => {}, mcp: createMcpHandler({ store, config }),
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await listen(server);
   const clients: Client[] = [];
   t.after(async () => {
     for (const client of clients) await client.close();
