@@ -352,7 +352,7 @@ test('/mcp is passed to the handler with its body unread', async (t) => {
 test('/mcp and unknown routes give 404', async (t) => {
   const { call } = await start(t);
   for (const [method, path] of [
-    ['POST', '/mcp'], ['GET', '/nope'], ['GET', '/api/watch'], ['POST', '/api/state'], ['POST', '/api/repos/x/pitch'],
+    ['POST', '/mcp'], ['GET', '/nope'], ['POST','/api/state'], ['POST', '/api/repos/x/pitch'],
   ]) {
     const reply = await call(method, path);
     assert.equal(reply.status, 404, `${method} ${path}`);
@@ -417,9 +417,8 @@ test('rejects chrome-extension on /api/repos', async (t) => {
   const headers = { origin: 'chrome-extension://abc' };
   assert.equal((await call('POST', '/api/repos', { body: { paths: [] }, headers })).status, 403);
   assert.equal((await call('GET', '/api/state', { headers })).status, 403);
-  // Past the guard, though the routes do not exist yet.
-  assert.equal((await call('GET', '/api/watch', { headers })).status, 404);
-  assert.equal((await call('POST', '/api/observe', { body: {}, headers })).status, 404);
+  assert.equal((await call('GET', '/api/watch', { headers })).status, 200);
+  assert.equal((await call('POST', '/api/observe', { body: { items: [] }, headers })).status, 200);
 });
 
 test('rejects a POST that is not JSON', async (t) => {
@@ -486,7 +485,7 @@ test('another website cannot reach the API, even without an Origin', async (t) =
     assert.equal(await get('/mcp', site), 403);
     // Following a link to the app from another site is fine. The extension names itself in Origin.
     assert.equal(await get('/', site), 200);
-    assert.equal(await get('/api/watch', site), 404);
+    assert.equal(await get('/api/watch', site), 200);
   }
   assert.equal(await get(scan, 'same-origin'), 200);
   assert.equal(await get(scan, 'none'), 200);

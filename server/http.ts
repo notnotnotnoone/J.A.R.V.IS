@@ -3,6 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
+import { observe, SeenItem, watchList } from './observe.ts';
 import { clipboardText, parsePostUrl, PLATFORM_NAMES, submitLink } from './platforms.ts';
 import { findRepos, readRepo } from './repos.ts';
 import { buildState } from './state.ts';
@@ -54,6 +55,7 @@ const RevealFile = z.object({ file: z.string() });
 const Rejection = z.object({ reason: z.string().optional() });
 const Edit = z.object({ title: z.string(), body: z.string(), subreddit: z.string().nullable() }).partial();
 const PostedLink = z.object({ url: z.string() });
+const Observed = z.object({ items: z.array(z.unknown()).max(100) });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown, message: string): T {
   const result = schema.safeParse(body);
@@ -282,6 +284,12 @@ export function createApp(deps: AppDeps): http.Server {
       const link = parsePostUrl(parse(PostedLink, body, message).url);
       if (link?.platform !== post.platform) throw new HttpError(400, message);
       return store.markPosted(post.id, { url: link.url, externalId: link.externalId });
+    }],
+    ['GET', /^\/api\/watch$/, () => watchList(store, Date.now())],
+    ['POST', /^\/api\/observe$/, (_, body) => {
+      const { items } = parse(Observed, body, 'Send up to 100 items');
+      // One bad item is dropped, not the whole page it came from.
+      return observe(store, items.flatMap((item) => SeenItem.safeParse(item).data ?? []), Date.now());
     }],
   ];
 

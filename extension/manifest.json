@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "J.A.R.V.I.S.",
+  "version": "1.0.0",
+  "description": "Tells the app on this computer how your posts are doing",
+  "host_permissions": ["http://127.0.0.1:4747/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.reddit.com/*",
+        "https://old.reddit.com/*",
+        "https://x.com/*",
+        "https://news.ycombinator.com/*"
+      ],
+      "js": ["read.js", "content.js"]
+    }
+  ]
+}
