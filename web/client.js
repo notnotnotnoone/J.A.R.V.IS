@@ -55,7 +55,7 @@ const actions = {
   scan: (dir) => request('GET', `/api/scan?dir=${encodeURIComponent(dir)}`),
   addRepos: (paths) => request('POST', '/api/repos', { paths }),
   removeRepo: (id) => request('DELETE', `/api/repos/${id}`),
-  pitch: (repoId) => request('POST', `/api/repos/${repoId}/pitch`),
+  pitch: (repoId, style) => request('POST', `/api/repos/${repoId}/pitch`, style ? { style } : undefined),
   reveal: (repoId, file) => request('POST', `/api/repos/${repoId}/reveal`, { file }),
   keep: (campaignId) => request('POST', `/api/campaigns/${campaignId}/keep`),
   reject: (campaignId, reason) => request('POST', `/api/campaigns/${campaignId}/reject`, { reason }),
@@ -63,6 +63,8 @@ const actions = {
   editPost: (postId, patch) => request('PATCH', `/api/posts/${postId}`, patch),
   openPost,
   markPosted: (postId, url) => request('POST', `/api/posts/${postId}/posted`, { url }),
+  getSettings: () => request('GET', '/api/settings'),
+  saveSettings: (payload) => request('PUT', '/api/settings', payload),
 };
 
 // How long X says a text is. Every link counts as 23 characters.

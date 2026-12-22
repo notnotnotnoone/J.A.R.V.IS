@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type {
-  AgentSeen, Campaign, Draft, Job, JobKind, JobStatus, Pitch, Post, Repo, Stat,
+  AgentSeen, Campaign, Draft, Job, JobKind, JobStatus, Pitch, PitchStyle, Post, Repo, Stat,
 } from './types.ts';
 
 const SCHEMA = `
@@ -64,6 +64,7 @@ const SCHEMA = `
     kind TEXT NOT NULL,
     repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
     campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE,
+    pitch_style TEXT,
     status TEXT NOT NULL DEFAULT 'queued',
     error TEXT,
     created_at INTEGER NOT NULL,
@@ -102,7 +103,8 @@ const toStat = (r: Row): Stat => ({
 });
 
 const toJob = (r: Row): Job => ({
-  id: r.id, kind: r.kind, repoId: r.repo_id, campaignId: r.campaign_id, status: r.status,
+  id: r.id, kind: r.kind, repoId: r.repo_id, campaignId: r.campaign_id,
+  pitchStyle: r.pitch_style ?? null, status: r.status,
   error: r.error, createdAt: r.created_at, finishedAt: r.finished_at,
 });
 
@@ -119,6 +121,11 @@ export class Store {
     if (onDisk) this.#db.exec('PRAGMA journal_mode = WAL');
     this.#db.exec('PRAGMA foreign_keys = ON');
     this.#db.exec(SCHEMA);
+    // Existing databases created before pitch_style was added.
+    const jobColumns = this.#all('PRAGMA table_info(jobs)').map((c) => c.name);
+    if (!jobColumns.includes('pitch_style')) {
+      this.#db.exec('ALTER TABLE jobs ADD COLUMN pitch_style TEXT');
+    }
   }
 
   close(): void {
@@ -302,7 +309,7 @@ export class Store {
     return row ? toStat(row) : null;
   }
 
-  enqueueJob(kind: JobKind, repoId: number, campaignId: number | null): Job {
+  enqueueJob(kind: JobKind, repoId: number, campaignId: number | null, pitchStyle: PitchStyle | null = null): Job {
     this.#repo(repoId);
     if (campaignId !== null && this.#campaign(campaignId).repoId !== repoId) {
       throw new Error(`Campaign ${campaignId} is not in repo ${repoId}`);
@@ -313,8 +320,8 @@ export class Store {
     );
     if (existing) return toJob(existing);
     const id = this.#insert(
-      'INSERT INTO jobs (kind, repo_id, campaign_id, created_at) VALUES (?, ?, ?, ?)',
-      kind, repoId, campaignId, this.#now(),
+      'INSERT INTO jobs (kind, repo_id, campaign_id, pitch_style, created_at) VALUES (?, ?, ?, ?, ?)',
+      kind, repoId, campaignId, pitchStyle, this.#now(),
     );
     this.#changed();
     return toJob(this.#get('SELECT * FROM jobs WHERE id = ?', id)!);

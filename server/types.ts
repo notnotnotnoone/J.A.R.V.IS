@@ -4,6 +4,16 @@ export type CampaignStatus = 'pitched' | 'kept' | 'rejected';
 export type CampaignKind = 'text' | 'launch';
 export type JobKind = 'pitch' | 'draft';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type PitchStyle = 'general' | 'balanced' | 'creative';
+
+export interface TinkerHumanizerConfig {
+  model: string;
+  baseUrl: string;
+  apiKeyEnv: string;
+  systemPrompt: string;
+  temperature: number;
+  maxTokens: number;
+}
 
 export interface Config {
   port: number;
@@ -11,7 +21,7 @@ export interface Config {
   claudeModel: string | null;
   cooldownHours: Record<Platform, number>;
   staleHours: number;
-  humanizer: { command: string | null; url: string | null };
+  humanizer: { command: string | null; url: string | null; tinker: TinkerHumanizerConfig | null };
 }
 
 export interface Repo {
@@ -44,6 +54,17 @@ export interface Stat {
 }
 export interface Job {
   id: number; kind: JobKind; repoId: number; campaignId: number | null;
+  pitchStyle: PitchStyle | null;
   status: JobStatus; error: string | null; createdAt: number; finishedAt: number | null;
 }
 export interface AgentSeen { name: string; lastSeen: number }
+export type ActivityKind = 'status' | 'tool' | 'text' | 'error';
+export interface ActivityEntry { at: number; kind: ActivityKind; text: string }
+export interface JobActivity {
+  jobId: number;
+  doing: string;
+  startedAt: number;
+  finishedAt: number | null;
+  status: 'running' | 'done' | 'failed';
+  entries: ActivityEntry[];
+}

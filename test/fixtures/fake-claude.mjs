@@ -59,6 +59,20 @@ if (mode === 'succeed') {
   process.exitCode = 3;
 } else if (mode === 'silent-crash') {
   process.exitCode = 3;
+} else if (mode === 'stream') {
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-sonnet-test' }));
+  console.log(JSON.stringify({
+    type: 'assistant',
+    message: {
+      content: [
+        { type: 'tool_use', name: 'Read', input: { file_path: '/repo/README.md' } },
+        { type: 'tool_use', name: 'mcp__jarvis__get_repo', input: { repo: 'clamshell' } },
+        { type: 'text', text: 'Checking repo history before pitching.' },
+        { type: 'tool_use', name: 'mcp__jarvis__pitch_campaigns', input: { pitches: [{}, {}] } },
+      ],
+    },
+  }));
+  console.log(result(false, 'All done'));
 } else if (mode === 'garbage') {
   console.log('not JSON');
 } else if (mode === 'hang') {

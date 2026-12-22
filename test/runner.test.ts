@@ -58,7 +58,7 @@ function setup(
     claudeModel: options.model ?? null,
     cooldownHours: { hn: 72, reddit: 168, x: 12 },
     staleHours: 48,
-    humanizer: { command: null, url: null },
+    humanizer: { command: null, url: null, tinker: null },
   };
   const store = new Store(':memory:');
   const runner = createRunner({
@@ -111,7 +111,7 @@ test('runs a queued job with the right arguments, folder and stdin', async (t) =
   assert.equal(job(queued.id).status, 'running');
   const mcpFile = join(config.dataDir, 'mcp.json');
   assert.deepEqual(run.args, [
-    '-p', '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcpFile,
+    '-p', '--output-format', 'stream-json', '--verbose', '--setting-sources', '', '--strict-mcp-config', '--mcp-config', mcpFile,
     '--tools', 'Read,Glob,Grep', '--allowedTools', 'mcp__jarvis',
   ]);
   assert.equal(run.cwd, repo.path);
@@ -292,6 +292,32 @@ test('a failed job does not stop the next one', async (t) => {
   release(1);
   assert.equal((await finished(a.id)).status, 'failed');
   assert.equal((await finished(b.id)).status, 'done');
+});
+
+test('streams live activity events from Claude stdout', async (t) => {
+  const { store, runner, addRepo, finished } = setup(t, 'stream');
+  const repo = addRepo('ytphone');
+  let notified = 0;
+  runner.onActivity(() => notified++);
+  const queued = store.enqueueJob('pitch', repo.id, null);
+  runner.wake();
+  await finished(queued.id);
+  const activity = runner.activity()!;
+  assert.equal(activity.jobId, queued.id);
+  assert.equal(activity.doing, 'pitching ytphone');
+  assert.ok(notified > 0);
+  assert.deepEqual(
+    activity.entries.map((e) => [e.kind, e.text]),
+    [
+      ['status', 'Started pitching ytphone'],
+      ['status', 'Connected (claude-sonnet-test)'],
+      ['tool', 'Read repo/README.md'],
+      ['tool', 'get_repo clamshell'],
+      ['text', 'Checking repo history before pitching.'],
+      ['tool', 'pitch_campaigns (2 pitches)'],
+      ['error', 'Claude finished without pitching anything'],
+    ],
+  );
 });
 
 test('a repo folder that is gone fails with "The folder is gone: <path>"', async (t) => {

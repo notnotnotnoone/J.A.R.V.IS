@@ -7,7 +7,7 @@ import { Panel } from './panel.js';
 
 const html = htm.bind(h);
 const VIEW = new URL(import.meta.url).pathname.split('/').at(-2);
-const SIMPLE = ['today', 'add', 'repos', 'agents'];
+const SIMPLE = ['today', 'add', 'repos', 'agents', 'settings'];
 
 function readRoute() {
   const [k, id] = location.hash.slice(1).split('/');

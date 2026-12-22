@@ -13,7 +13,7 @@ const config: Config = {
   claudeModel: null,
   cooldownHours: { hn: 72, reddit: 168, x: 12 },
   staleHours: 48,
-  humanizer: { command: null, url: null },
+  humanizer: { command: null, url: null, tinker: null },
 };
 
 const pitch = (name: string, platforms: Platform[] = ['hn']): Pitch => ({
@@ -214,8 +214,24 @@ test('views, humanizer and now are passed through', () => {
   const { store, clock } = setup();
   const state = buildState(store, config, ['plain'], clock.at);
   assert.deepEqual([state.views, state.humanizer, state.now], [['plain'], false, clock.at]);
-  const withHumanizer = { ...config, humanizer: { command: null, url: 'http://localhost:1' } };
+  const withHumanizer = { ...config, humanizer: { command: null, url: 'http://localhost:1', tinker: null } };
   assert.equal(buildState(store, withHumanizer, [], clock.at).humanizer, true);
+  const withTinker = {
+    ...config,
+    humanizer: {
+      command: null,
+      url: null,
+      tinker: {
+        model: 'thinkingmachines/Inkling-2-Mini:peft:65536:free;tinker://example',
+        baseUrl: 'https://serving.thinkingmachines.dev/prod/oai/api/v1',
+        apiKeyEnv: 'TINKER_API_KEY',
+        systemPrompt: 'Rewrite naturally.',
+        temperature: 0.7,
+        maxTokens: 512,
+      },
+    },
+  };
+  assert.equal(buildState(store, withTinker, [], clock.at).humanizer, true);
 });
 
 test('a campaign keeps its failed job while the repo is busy with another', () => {

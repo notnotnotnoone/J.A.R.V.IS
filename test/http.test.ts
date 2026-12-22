@@ -19,7 +19,7 @@ const config: Config = {
   claudeModel: null,
   cooldownHours: { hn: 72, reddit: 168, x: 12 },
   staleHours: 48,
-  humanizer: { command: null, url: null },
+  humanizer: { command: null, url: null, tinker: null },
 };
 
 function tempDir(t: TestContext): string {
@@ -334,6 +334,64 @@ test('POST /api/posts/:id/posted saves the link', async (t) => {
   const taken = await send(other.id, 'https://redd.it/abc');
   assert.deepEqual([taken.status, taken.data.error], [409, `Post ${reddit.id} already has that link`]);
   assert.equal((await send(99, 'https://redd.it/abc')).status, 404);
+});
+
+test('GET and PUT /api/settings persist config, mask the tinker key, and reload live settings', async (t) => {
+  const root = tempDir(t);
+  const dataDir = join(root, 'data');
+  const liveConfig: Config = {
+    port: 4747,
+    dataDir,
+    claudeModel: null,
+    cooldownHours: { hn: 72, reddit: 168, x: 12 },
+    staleHours: 48,
+    humanizer: { command: null, url: null, tinker: null },
+  };
+  const { call } = await start(t, { root, config: liveConfig });
+
+  const initial = await call('GET', '/api/settings');
+  assert.equal(initial.status, 200);
+  assert.equal(initial.data.config.port, 4747);
+  assert.equal(initial.data.tinkerKey.configured, false);
+  assert.match(initial.data.defaults.tinker.model, /Inkling-2-Mini/);
+
+  const saved = await call('PUT', '/api/settings', {
+    body: {
+      config: {
+        port: 4747,
+        dataDir: 'data',
+        claudeModel: 'sonnet',
+        cooldownHours: { hn: 24, reddit: 48, x: 6 },
+        staleHours: 12,
+        humanizer: { command: null, url: null, tinker: {} },
+      },
+      tinkerApiKey: 'tk-live-secret-5678',
+    },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.restartRequired, false);
+  assert.deepEqual(saved.data.tinkerKey, { configured: true, source: 'saved', hint: '••••5678' });
+  assert.equal(JSON.stringify(saved.data).includes('tk-live-secret-5678'), false);
+  assert.equal(liveConfig.claudeModel, 'sonnet');
+  assert.equal(liveConfig.staleHours, 12);
+  assert.ok(liveConfig.humanizer.tinker);
+
+  const cleared = await call('PUT', '/api/settings', {
+    body: {
+      config: {
+        port: 4848,
+        dataDir: 'data',
+        claudeModel: 'sonnet',
+        cooldownHours: { hn: 24, reddit: 48, x: 6 },
+        staleHours: 12,
+        humanizer: { command: null, url: null, tinker: {} },
+      },
+      clearTinkerApiKey: true,
+    },
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.data.restartRequired, true);
+  assert.deepEqual(cleared.data.tinkerKey, { configured: false, source: null, hint: null });
 });
 
 test('/mcp is passed to the handler with its body unread', async (t) => {

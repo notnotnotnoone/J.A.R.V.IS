@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { resolveTinkerApiKey } from './config.ts';
 import { takeDraft } from './drafts.ts';
 import { makeHumanizer } from './humanize.ts';
 import { compareToAverage, PLATFORM_NAMES } from './platforms.ts';
@@ -85,7 +86,11 @@ export function createMcpHandler(
   deps: { store: Store; config: Config },
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { store, config } = deps;
-  const humanize = makeHumanizer(config.humanizer);
+  const getHumanize = () => makeHumanizer(
+    config.humanizer,
+    undefined,
+    () => resolveTinkerApiKey(config.dataDir, config.humanizer.tinker?.apiKeyEnv ?? 'TINKER_API_KEY'),
+  );
   const sessions = new Map<string, StreamableHTTPServerTransport>();
 
   function createServer(): McpServer {
@@ -171,7 +176,7 @@ export function createMcpHandler(
         replies: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
       },
     }, ({ postId, title = '', body = '', subreddit = null, facts = [], replies = [] }) => answer(async () => {
-      const result = await takeDraft({ store, humanize }, postId, { title, body, subreddit, facts, replies });
+      const result = await takeDraft({ store, humanize: getHumanize() }, postId, { title, body, subreddit, facts, replies });
       if (!result.ok) throw new Refusal(...result.problems);
       return { ok: true };
     }));

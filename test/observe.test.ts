@@ -170,7 +170,7 @@ async function serve(t: TestContext) {
   env.clock.at = Date.now(); // The routes use the real time.
   const config: Config = {
     port: 0, dataDir: '', claudeModel: null, cooldownHours: { hn: 72, reddit: 168, x: 12 },
-    staleHours: 48, humanizer: { command: null, url: null },
+    staleHours: 48, humanizer: { command: null, url: null, tinker: null },
   };
   const server = createApp({ store: env.store, config, root: process.cwd(), onJob: () => {} });
   await listen(server);

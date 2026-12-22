@@ -3,17 +3,31 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
+import {
+  ConfigFile,
+  loadRawConfig,
+  saveConfigFile,
+  saveTinkerApiKey,
+  tinkerKeyStatus,
+} from './config.ts';
+import {
+  INKLING_TWEET_V5_MODEL,
+  INKLING_TWEET_V5_SYSTEM_PROMPT,
+  TINKER_BASE_URL,
+} from './humanize.ts';
 import { observe, SeenItem, watchList } from './observe.ts';
 import { clipboardText, parsePostUrl, PLATFORM_NAMES, submitLink } from './platforms.ts';
 import { findRepos } from './repos.ts';
 import { buildState } from './state.ts';
 import type { Store } from './store.ts';
 import { refreshRepo, trackRepo } from './track.ts';
-import type { Campaign, Config, JobKind, Post, Repo } from './types.ts';
+import type { Campaign, Config, JobActivity, JobKind, PitchStyle, Post, Repo } from './types.ts';
 
 export interface AppDeps {
   store: Store; config: Config; root: string;           // root holds web/, views/ and node_modules/
   onJob: () => void;                                     // called after a job is queued
+  activity?: () => JobActivity | null;
+  onActivity?: (listener: () => void) => () => void;
   mcp?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void>;
   reveal?: (file: string) => void;                       // opens the file manager
 }
@@ -52,11 +66,26 @@ class HttpError extends Error {
 }
 
 const RepoPaths = z.object({ paths: z.array(z.string().min(1)).min(1) });
+const PitchOptions = z.object({ style: z.enum(['general', 'balanced', 'creative']).optional() });
 const RevealFile = z.object({ file: z.string() });
 const Rejection = z.object({ reason: z.string().optional() });
 const Edit = z.object({ title: z.string(), body: z.string(), subreddit: z.string().nullable() }).partial();
 const PostedLink = z.object({ url: z.string() });
 const Observed = z.object({ items: z.array(z.unknown()).max(100) });
+const SettingsUpdate = z.object({
+  config: ConfigFile,
+  tinkerApiKey: z.string().optional(),
+  clearTinkerApiKey: z.boolean().optional(),
+});
+
+const TINKER_DEFAULTS = {
+  model: INKLING_TWEET_V5_MODEL,
+  baseUrl: TINKER_BASE_URL,
+  apiKeyEnv: 'TINKER_API_KEY',
+  systemPrompt: INKLING_TWEET_V5_SYSTEM_PROMPT,
+  temperature: 0.7,
+  maxTokens: 512,
+};
 
 function parse<T>(schema: z.ZodType<T>, body: unknown, message: string): T {
   const result = schema.safeParse(body);
@@ -153,21 +182,24 @@ function serveStatic(res: http.ServerResponse, root: string, path: string): void
   res.end(readFileSync(file));
 }
 
-function events(res: http.ServerResponse, store: Store): void {
+function events(res: http.ServerResponse, store: Store, onActivity?: AppDeps['onActivity']): void {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
   res.write(': connected\n\n');
   let pending: NodeJS.Timeout | undefined;
   const tell = () => res.write('event: change\ndata: {}\n\n');
-  const stop = store.onChange(() => {
+  const schedule = () => {
     pending ??= setTimeout(() => {
       pending = undefined;
       tell();
     }, CHANGE_DELAY);
-  });
+  };
+  const stop = store.onChange(schedule);
+  const stopActivity = onActivity?.(schedule);
   // Time alone changes the state too: cooldowns end and stats go stale.
   const refresh = setInterval(tell, REFRESH);
   res.on('close', () => {
     stop();
+    stopActivity?.();
     clearTimeout(pending);
     clearInterval(refresh);
   });
@@ -208,15 +240,47 @@ export function createApp(deps: AppDeps): http.Server {
   const campaignOf = (id: string): Campaign => found(store.getCampaign(Number(id)), 'campaign');
   const postOf = (id: string): Post => found(store.getPost(Number(id)), 'post');
 
-  const queue = (kind: JobKind, repoId: number, campaignId: number | null) => {
-    const job = store.enqueueJob(kind, repoId, campaignId);
+  const queue = (kind: JobKind, repoId: number, campaignId: number | null, pitchStyle: PitchStyle | null = null) => {
+    const job = store.enqueueJob(kind, repoId, campaignId, pitchStyle);
     deps.onJob();
     return job;
   };
 
   type Handler = (id: string, body: unknown, query: URLSearchParams) => unknown;
   const routes: [string, RegExp, Handler][] = [
-    ['GET', /^\/api\/state$/, () => buildState(store, config, listViews(root), Date.now())],
+    ['GET', /^\/api\/state$/, () => buildState(store, config, listViews(root), Date.now(), deps.activity?.() ?? null)],
+    ['GET', /^\/api\/settings$/, () => {
+      const raw = loadRawConfig(root);
+      const apiKeyEnv = raw.humanizer.tinker?.apiKeyEnv ?? TINKER_DEFAULTS.apiKeyEnv;
+      return {
+        config: raw,
+        defaults: { tinker: TINKER_DEFAULTS },
+        tinkerKey: tinkerKeyStatus(config.dataDir, apiKeyEnv),
+      };
+    }],
+    ['PUT', /^\/api\/settings$/, (_, body) => {
+      const parsed = SettingsUpdate.safeParse(body);
+      if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
+      const { config: nextRaw, tinkerApiKey, clearTinkerApiKey } = parsed.data;
+      const previousDataDir = config.dataDir;
+      const previousPort = config.port;
+      saveConfigFile(root, nextRaw);
+      if (clearTinkerApiKey) saveTinkerApiKey(config.dataDir, null);
+      else if (tinkerApiKey && tinkerApiKey.trim()) saveTinkerApiKey(config.dataDir, tinkerApiKey);
+      // Apply live-reloadable settings immediately. port and dataDir take effect on restart.
+      config.claudeModel = nextRaw.claudeModel;
+      config.cooldownHours = nextRaw.cooldownHours;
+      config.staleHours = nextRaw.staleHours;
+      config.humanizer = nextRaw.humanizer;
+      const restartRequired = nextRaw.port !== previousPort || resolve(root, nextRaw.dataDir) !== previousDataDir;
+      const apiKeyEnv = nextRaw.humanizer.tinker?.apiKeyEnv ?? TINKER_DEFAULTS.apiKeyEnv;
+      return {
+        config: nextRaw,
+        defaults: { tinker: TINKER_DEFAULTS },
+        tinkerKey: tinkerKeyStatus(config.dataDir, apiKeyEnv),
+        restartRequired,
+      };
+    }],
     ['GET', /^\/api\/scan$/, (_, __, query) => {
       const dir = query.get('dir');
       if (!dir) throw new HttpError(400, 'Name a folder');
@@ -235,10 +299,11 @@ export function createApp(deps: AppDeps): http.Server {
       store.removeRepo(repoOf(id).id);
       return {};
     }],
-    ['POST', /^\/api\/repos\/(\d+)\/pitch$/, (id) => {
+    ['POST', /^\/api\/repos\/(\d+)\/pitch$/, (id, body) => {
       const repo = repoOf(id);
+      const { style } = parse(PitchOptions, body, 'Choose general, balanced or creative');
       refreshRepo(store, repo);
-      return queue('pitch', repo.id, null);
+      return queue('pitch', repo.id, null, style ?? 'general');
     }],
     ['POST', /^\/api\/repos\/(\d+)\/reveal$/, (id, body) => {
       const repo = repoOf(id);
@@ -305,7 +370,7 @@ export function createApp(deps: AppDeps): http.Server {
       if (req.headers['transfer-encoding'] !== undefined) throw new HttpError(400, 'Send a content length');
       return deps.mcp(req, res);
     }
-    if (req.method === 'GET' && path === '/api/events') return events(res, store);
+    if (req.method === 'GET' && path === '/api/events') return events(res, store, deps.onActivity);
 
     for (const [method, pattern, handler] of routes) {
       const match = req.method === method && pattern.exec(path);

@@ -121,7 +121,7 @@ export async function startSeeded(scenario: Scenario = 'full') {
     claudeModel: null,
     cooldownHours: { hn: 72, reddit: 168, x: 12 },
     staleHours: 48,
-    humanizer: { command: null, url: null },
+    humanizer: { command: null, url: null, tinker: null },
   };
   const revealed: string[] = [];
   const server = createApp({

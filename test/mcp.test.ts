@@ -18,7 +18,7 @@ const config: Config = {
   claudeModel: null,
   cooldownHours: { hn: 72, reddit: 168, x: 12 },
   staleHours: 48,
-  humanizer: { command: null, url: null },
+  humanizer: { command: null, url: null, tinker: null },
 };
 
 const pitch = (name: string, p: Partial<Pitch> = {}): Pitch => ({

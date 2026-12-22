@@ -1,15 +1,25 @@
-import type { Campaign, Repo } from './types.ts';
+import type { Campaign, PitchStyle, Repo } from './types.ts';
 
-export function pitchPrompt(repo: Repo): string {
+const PITCH_GUIDANCE: Record<PitchStyle, string> = {
+  general: `Each pitch is a traditional, straightforward launch or promotional post—such as "I built X, a tool that does Y", launch announcements, "why I built this", feature highlights, use cases, comparisons to alternatives, Show HN / launch posts, or simple demos. Put the file, README section, commit or number it is grounded in into "evidence".
+
+Do not pitch anything the owner has rejected before. Do not invent facts. Choose only the platforms where that post fits.`,
+  balanced: `Include a mix of pitches: about half traditional launch or promotional posts ("I built X, a tool that does Y", launch announcements, feature highlights, use cases, comparisons, Show HN) and about half sharper, specific engineering angles (a tricky bug, a real number, a limit that shaped the design, a failed approach, or a known flaw). Put the file, README section, commit or number it comes from in "evidence".
+
+Do not pitch anything the owner has rejected before. Do not invent facts. Choose only the platforms where that post fits.`,
+  creative: `Each pitch is one specific thing a developer would stop scrolling for: a bug that took days, a number you can point to, a limit that forced an odd design, an approach that failed, a flaw the tool still has. Put the file, commit or number it comes from in "evidence". If the pitch would still make sense with another project's name in it, drop it.
+
+Do not pitch launch announcements, feature lists, comparisons, "why I built this" or anything the owner has rejected before. Do not invent facts. Choose only the platforms where that story fits.`,
+};
+
+export function pitchPrompt(repo: Repo, style: PitchStyle = 'general'): string {
   return `You are finding things worth posting about in the repo "${repo.name}". You are in its folder and can only read files.
 
 1. Call get_repo with repo "${repo.name}". Read "taste" closely. It shows what the owner rejected and why, and which posts did well.
 2. Read the README, then the code and docs behind the most unusual parts.
 3. Call pitch_campaigns once with 12 pitches and a one-sentence summary that says what the tool does for its user.
 
-Each pitch is one specific thing a developer would stop scrolling for: a bug that took days, a number you can point to, a limit that forced an odd design, an approach that failed, a flaw the tool still has. Put the file, commit or number it comes from in "evidence". If the pitch would still make sense with another project's name in it, drop it.
-
-Do not pitch launch announcements, feature lists, comparisons, "why I built this" or anything the owner has rejected before. Do not invent facts. Choose only the platforms where that story fits.
+${PITCH_GUIDANCE[style]}
 `;
 }
 

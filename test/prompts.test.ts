@@ -18,7 +18,14 @@ test('the pitch prompt names the repo, reads it first and pitches once', () => {
   assert.match(prompt, /things worth posting about in the repo "clamshell"/);
   assert.match(prompt, /1\. Call get_repo with repo "clamshell"/);
   assert.match(prompt, /3\. Call pitch_campaigns once with 12 pitches/);
+  assert.match(prompt, /traditional, straightforward launch or promotional post/);
   assert.doesNotMatch(prompt, /[{}]/);
+});
+
+test('the pitch prompt supports general, balanced and creative styles', () => {
+  assert.match(pitchPrompt(repo, 'general'), /traditional, straightforward launch/);
+  assert.match(pitchPrompt(repo, 'balanced'), /Include a mix of pitches/);
+  assert.match(pitchPrompt(repo, 'creative'), /bug that took days/);
 });
 
 test('the draft prompt names the campaign and asks only for its posts', () => {

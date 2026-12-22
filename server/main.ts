@@ -40,7 +40,9 @@ try {
 const store = new Store(join(config.dataDir, 'jarvis.db'));
 const mcp = createMcpHandler({ store, config });
 const runner = createRunner({ store, config, port: () => (server.address() as AddressInfo).port });
-const server = createApp({ store, config, root, onJob: runner.wake, mcp, reveal });
+const server = createApp({
+  store, config, root, onJob: runner.wake, activity: runner.activity, onActivity: runner.onActivity, mcp, reveal,
+});
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   store.close();

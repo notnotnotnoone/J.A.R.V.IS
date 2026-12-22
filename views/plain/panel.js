@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { xLength } from '../../web/client.js';
 import { useField } from './field.js';
@@ -20,6 +20,48 @@ function clock(time) {
   const date = new Date(time);
   const two = (n) => String(n).padStart(2, '0');
   return `${DAYS[date.getDay()]} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+function elapsed(from, to) {
+  const seconds = Math.max(0, Math.floor((to - from) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+function ActivityLog({ activity, now }) {
+  const list = useRef(null);
+  const [tick, setTick] = useState(now);
+  const running = activity.status === 'running';
+
+  useEffect(() => {
+    if (!running) return;
+    setTick(Date.now());
+    const timer = setInterval(() => setTick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running, activity.startedAt]);
+
+  useLayoutEffect(() => {
+    if (running && list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [running, activity.entries.length]);
+
+  const end = running ? Math.max(now, tick) : (activity.finishedAt ?? now);
+  const status = running ? elapsed(activity.startedAt, end) : `${activity.status} in ${elapsed(activity.startedAt, end)}`;
+
+  return html`
+    <div class="activity after">
+      <div class="activity-head">
+        <span>${activity.doing}</span>
+        <small>${status}</small>
+      </div>
+      <div class="activity-log" ref=${list} role="log" aria-live="polite">
+        ${activity.entries.map((entry, index) => html`
+          <div class=${`activity-entry ${entry.kind}`} key=${`${entry.at}-${index}`}>
+            <span class="activity-time">${elapsed(activity.startedAt, entry.at)}</span>
+            <span class="activity-text">${entry.text}</span>
+          </div>`)}
+      </div>
+    </div>`;
 }
 
 function ago(time, now) {
@@ -115,7 +157,10 @@ function Today({ state, actions, run, go }) {
       <${Row} key=${item.id} text=${item.text} right=${right(item)}
         onClick=${() => go(`${item.target.type}/${item.target.id}`)} />`)}
     </div>
-    <div class="g after"><button class="x" onClick=${() => go('repos')}>All repos</button></div>`;
+    <div class="g after">
+      <button class="x" onClick=${() => go('repos')}>All repos</button>
+      <button class="x" onClick=${() => go('settings')}>Settings</button>
+    </div>`;
 }
 
 function counts(repo) {
@@ -175,9 +220,10 @@ function Why({ done }) {
     onKeyDown=${onKeyDown} onBlur=${onBlur} />`;
 }
 
-function Repo({ repo, actions, run, go, close }) {
+function Repo({ state, repo, actions, run, go, close }) {
   // A rejected pitch leaves the state at once, so its row is held here for the reason.
   const [rejected, setRejected] = useState({});
+  const [pitchStyle, setPitchStyle] = useState('general');
   const hold = (id, entry) => setRejected((all) => {
     const next = { ...all, [id]: entry };
     if (!entry) delete next[id];
@@ -200,7 +246,7 @@ function Repo({ repo, actions, run, go, close }) {
   const { job } = repo;
   const busy = job && job.status !== 'failed';
   const failed = job?.status === 'failed';
-  const retry = () => run(() => (job.kind === 'pitch' ? actions.pitch(repo.id) : actions.draft(job.campaignId)));
+  const retry = () => run(() => (job.kind === 'pitch' ? actions.pitch(repo.id, job.pitchStyle ?? pitchStyle) : actions.draft(job.campaignId)));
   const hasVideo = repo.media.some((f) => f.startsWith('brag-output/') && f.toLowerCase().endsWith('.mp4'));
   const stars = repo.stars === null ? null : plural(repo.stars, 'star');
 
@@ -228,10 +274,20 @@ function Repo({ repo, actions, run, go, close }) {
       ${failed && html`<button class="btn dark" onClick=${retry}>Try again</button>`}
       ${busy && html`<button class="btn" disabled>${job.kind === 'pitch' ? 'Pitching' : 'Drafting'}</button>`}
       ${!busy && !(failed && job.kind === 'pitch') && html`
-        <button class=${`btn ${pitches.length || failed ? '' : 'dark'}`} onClick=${() => run(() => actions.pitch(repo.id))}>
+        <select class="select" aria-label="Pitch style" value=${pitchStyle} onChange=${(e) => setPitchStyle(e.currentTarget.value)}>
+          <option value="general">General</option>
+          <option value="balanced">Balanced</option>
+          <option value="creative">Creative</option>
+        </select>
+        <button class=${`btn ${pitches.length || failed ? '' : 'dark'}`} onClick=${() => run(() => actions.pitch(repo.id, pitchStyle))}>
           ${repo.campaigns.length ? 'Pitch more' : 'Pitch campaigns'}
         </button>`}
     </div>
+    ${job?.status === 'running' && state.activity?.status === 'running' && state.activity.entries.length > 0 && html`
+      <button class="activity-peek after" onClick=${() => go('agents')}>
+        <small>${state.activity.entries.at(-1).text}</small>
+        <small class="more">View log</small>
+      </button>`}
     ${older.length > 0 && html`<div class="rows after">${older.map((campaign) => html`
       <${Row} key=${campaign.id} text=${`${campaign.label} ${campaign.name}`} onClick=${() => go(`campaign/${campaign.id}`)} />`)}
     </div>`}
@@ -416,7 +472,7 @@ function Platform({ state, platform, go, close }) {
     </div>`}`;
 }
 
-function Agents({ state, close }) {
+function Agents({ state, go, close }) {
   const doing = (agent) => {
     if (agent.status === 'working') return agent.doing;
     if (agent.status === 'idle') return 'idle';
@@ -427,15 +483,237 @@ function Agents({ state, close }) {
     <div class="rows">${state.agents.map((agent) => html`
       <div class="row" key=${agent.name}><span>${agent.name}</span><small>${doing(agent)}</small></div>`)}
     </div>
+    ${state.activity && html`<${ActivityLog} activity=${state.activity} now=${state.now} />`}
     <div class="after">
       <label for="mcp">Connect another agent over MCP</label>
       <input id="mcp" readonly value=${`${location.origin}/mcp`} onFocus=${(e) => e.currentTarget.select()} />
-    </div>`;
+    </div>
+    <div class="g after"><button class="x" onClick=${() => go('settings')}>AI & app settings</button></div>`;
+}
+
+function Settings({ actions, run, close }) {
+  const [data, setData] = useState(null);
+  const [mode, setMode] = useState('off');
+  const [claudeModel, setClaudeModel] = useState('');
+  const [command, setCommand] = useState('');
+  const [url, setUrl] = useState('');
+  const [tinker, setTinker] = useState(null);
+  const [apiKey, setApiKey] = useState('');
+  const [clearKey, setClearKey] = useState(false);
+  const [cooldown, setCooldown] = useState({ hn: '72', reddit: '168', x: '12' });
+  const [staleHours, setStaleHours] = useState('48');
+  const [port, setPort] = useState('4747');
+  const [dataDir, setDataDir] = useState('data');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(null);
+
+  const apply = (reply) => {
+    const c = reply.config;
+    const h = c.humanizer;
+    setData(reply);
+    setClaudeModel(c.claudeModel ?? '');
+    setCommand(h.command ?? '');
+    setUrl(h.url ?? '');
+    setTinker({ ...(h.tinker ?? reply.defaults.tinker) });
+    setMode(h.command ? 'command' : h.url ? 'url' : h.tinker ? 'tinker' : 'off');
+    setApiKey('');
+    setClearKey(false);
+    setCooldown({
+      hn: String(c.cooldownHours.hn),
+      reddit: String(c.cooldownHours.reddit),
+      x: String(c.cooldownHours.x),
+    });
+    setStaleHours(String(c.staleHours));
+    setPort(String(c.port));
+    setDataDir(c.dataDir);
+  };
+
+  useEffect(() => {
+    run(async () => apply(await actions.getSettings()));
+  }, []);
+
+  if (!data || !tinker) {
+    return html`<${Head} title="Settings" sub="Loading settings…" close=${close} />`;
+  }
+
+  const keyInfo = data.tinkerKey;
+  const keyPlaceholder = clearKey
+    ? 'Key will be cleared on save'
+    : keyInfo.configured
+      ? keyInfo.source === 'env'
+        ? `Using ${tinker.apiKeyEnv} (${keyInfo.hint})`
+        : `Saved (${keyInfo.hint}) — paste to replace`
+      : 'Paste Tinker API key';
+
+  const setTinkerField = (key, value) => setTinker((prev) => ({ ...prev, [key]: value }));
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaved(null);
+    setBusy(true);
+    const num = (value) => Number(value);
+    const humanizer = {
+      command: mode === 'command' ? (command.trim() || null) : null,
+      url: mode === 'url' ? (url.trim() || null) : null,
+      tinker: mode === 'tinker' ? {
+        model: tinker.model.trim() || data.defaults.tinker.model,
+        baseUrl: tinker.baseUrl.trim() || data.defaults.tinker.baseUrl,
+        apiKeyEnv: tinker.apiKeyEnv.trim() || data.defaults.tinker.apiKeyEnv,
+        systemPrompt: tinker.systemPrompt.trim() || data.defaults.tinker.systemPrompt,
+        temperature: num(tinker.temperature),
+        maxTokens: num(tinker.maxTokens),
+      } : null,
+    };
+    const payload = {
+      config: {
+        port: num(port),
+        dataDir: dataDir.trim(),
+        claudeModel: claudeModel.trim() || null,
+        cooldownHours: {
+          hn: num(cooldown.hn),
+          reddit: num(cooldown.reddit),
+          x: num(cooldown.x),
+        },
+        staleHours: num(staleHours),
+        humanizer,
+      },
+      ...(apiKey.trim() ? { tinkerApiKey: apiKey.trim() } : {}),
+      ...(clearKey ? { clearTinkerApiKey: true } : {}),
+    };
+    await run(async () => {
+      const reply = await actions.saveSettings(payload);
+      apply(reply);
+      setSaved(reply.restartRequired ? 'Saved. Restart the app for port or data folder changes.' : 'Saved');
+    });
+    setBusy(false);
+  };
+
+  const resetModel = () => setTinkerField('model', data.defaults.tinker.model);
+  const resetPrompt = () => setTinkerField('systemPrompt', data.defaults.tinker.systemPrompt);
+
+  return html`
+    <${Head} title="Settings" sub="AI, API key, humanizer and app settings" close=${close} />
+    <form onSubmit=${save}>
+      <h2 class="section-title">AI</h2>
+      <label for="s-claude-model">Claude model (blank uses Claude Code default)</label>
+      <input id="s-claude-model" value=${claudeModel} placeholder="default"
+        onInput=${(e) => setClaudeModel(e.currentTarget.value)} spellcheck=${false} />
+
+      <label for="s-mode">Humanizer</label>
+      <select id="s-mode" class="select settings-select" value=${mode} onChange=${(e) => setMode(e.currentTarget.value)}>
+        <option value="off">Off</option>
+        <option value="tinker">Tinker (default: Inkling-2-Mini-tweet-v5)</option>
+        <option value="url">HTTP URL</option>
+        <option value="command">Shell command</option>
+      </select>
+
+      ${mode === 'tinker' && html`
+        <div class="field-head">
+          <label for="s-tinker-key">Tinker API key</label>
+          ${keyInfo.source === 'saved' && !clearKey && html`
+            <button type="button" class="x" onClick=${() => { setClearKey(true); setApiKey(''); }}>Clear key</button>`}
+        </div>
+        <input id="s-tinker-key" type="password" value=${apiKey} placeholder=${keyPlaceholder} autocomplete="off"
+          onInput=${(e) => { setApiKey(e.currentTarget.value); setClearKey(false); }} />
+
+        <div class="field-head">
+          <label for="s-tinker-model">Model</label>
+          ${tinker.model !== data.defaults.tinker.model && html`
+            <button type="button" class="x" onClick=${resetModel}>Use default</button>`}
+        </div>
+        <input id="s-tinker-model" value=${tinker.model}
+          onInput=${(e) => setTinkerField('model', e.currentTarget.value)} spellcheck=${false} />
+
+        <label for="s-tinker-url">Base URL</label>
+        <input id="s-tinker-url" value=${tinker.baseUrl}
+          onInput=${(e) => setTinkerField('baseUrl', e.currentTarget.value)} spellcheck=${false} />
+
+        <label for="s-tinker-env">API key env var</label>
+        <input id="s-tinker-env" value=${tinker.apiKeyEnv}
+          onInput=${(e) => setTinkerField('apiKeyEnv', e.currentTarget.value)} spellcheck=${false} />
+
+        <div class="field-head">
+          <label for="s-tinker-prompt">System prompt</label>
+          ${tinker.systemPrompt !== data.defaults.tinker.systemPrompt && html`
+            <button type="button" class="x" onClick=${resetPrompt}>Use default</button>`}
+        </div>
+        <textarea id="s-tinker-prompt" rows="4" value=${tinker.systemPrompt}
+          onInput=${(e) => setTinkerField('systemPrompt', e.currentTarget.value)}></textarea>
+
+        <div class="fields-row">
+          <div>
+            <label for="s-tinker-temp">Temperature</label>
+            <input id="s-tinker-temp" type="number" step="0.05" min="0" max="2" value=${tinker.temperature}
+              onInput=${(e) => setTinkerField('temperature', e.currentTarget.value)} />
+          </div>
+          <div>
+            <label for="s-tinker-max">Max tokens</label>
+            <input id="s-tinker-max" type="number" step="1" min="1" max="4096" value=${tinker.maxTokens}
+              onInput=${(e) => setTinkerField('maxTokens', e.currentTarget.value)} />
+          </div>
+        </div>
+      `}
+
+      ${mode === 'url' && html`
+        <label for="s-url">Humanizer URL</label>
+        <input id="s-url" value=${url} placeholder="http://127.0.0.1:8080/humanize"
+          onInput=${(e) => setUrl(e.currentTarget.value)} spellcheck=${false} />
+      `}
+
+      ${mode === 'command' && html`
+        <label for="s-command">Humanizer command</label>
+        <input id="s-command" value=${command} placeholder="my-humanizer --plain"
+          onInput=${(e) => setCommand(e.currentTarget.value)} spellcheck=${false} />
+      `}
+
+      <h2 class="section-title">Posting & stats</h2>
+      <div class="fields-row">
+        <div>
+          <label for="s-cd-hn">HN cooldown (h)</label>
+          <input id="s-cd-hn" type="number" step="1" min="0" value=${cooldown.hn}
+            onInput=${(e) => setCooldown((c) => ({ ...c, hn: e.currentTarget.value }))} />
+        </div>
+        <div>
+          <label for="s-cd-reddit">Reddit cooldown (h)</label>
+          <input id="s-cd-reddit" type="number" step="1" min="0" value=${cooldown.reddit}
+            onInput=${(e) => setCooldown((c) => ({ ...c, reddit: e.currentTarget.value }))} />
+        </div>
+        <div>
+          <label for="s-cd-x">X cooldown (h)</label>
+          <input id="s-cd-x" type="number" step="1" min="0" value=${cooldown.x}
+            onInput=${(e) => setCooldown((c) => ({ ...c, x: e.currentTarget.value }))} />
+        </div>
+      </div>
+
+      <label for="s-stale">Stale stats threshold (hours)</label>
+      <input id="s-stale" type="number" step="1" min="0" value=${staleHours}
+        onInput=${(e) => setStaleHours(e.currentTarget.value)} />
+
+      <h2 class="section-title">Server</h2>
+      <div class="fields-row">
+        <div>
+          <label for="s-port">Port</label>
+          <input id="s-port" type="number" step="1" min="1" max="65535" value=${port}
+            onInput=${(e) => setPort(e.currentTarget.value)} />
+        </div>
+        <div>
+          <label for="s-data">Data folder</label>
+          <input id="s-data" value=${dataDir} spellcheck=${false}
+            onInput=${(e) => setDataDir(e.currentTarget.value)} />
+        </div>
+      </div>
+      <p class="quiet">Changes to port or data folder take effect after restarting. API keys are saved in your data folder, not in jarvis.config.json.</p>
+
+      <div class="g after">
+        <button class="btn dark" type="submit" disabled=${busy}>${busy ? 'Saving…' : 'Save settings'}</button>
+        ${saved && html`<p class="saved">${saved}</p>`}
+      </div>
+    </form>`;
 }
 
 const SCREENS = {
   today: Today, add: AddRepos, repos: AllRepos, repo: Repo,
-  campaign: Campaign, post: Post, platform: Platform, agents: Agents,
+  campaign: Campaign, post: Post, platform: Platform, agents: Agents, settings: Settings,
 };
 
 export function Panel({ route, found, error, connected, ...props }) {

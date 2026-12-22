@@ -3,7 +3,7 @@ import {
 } from './platforms.ts';
 import type { Store } from './store.ts';
 import type {
-  Campaign, CampaignKind, Config, Job, JobKind, Platform, Post, Repo,
+  Campaign, CampaignKind, Config, Job, JobActivity, JobKind, Platform, Post, Repo,
 } from './types.ts';
 
 export interface PostView extends Post {
@@ -24,6 +24,7 @@ export interface AgentView { name: string; status: 'working' | 'idle' | 'seen'; 
 export interface State {
   agents: AgentView[]; repos: RepoView[]; platforms: PlatformView[]; today: TodayItem[];
   views: string[]; humanizer: boolean; now: number;
+  activity: JobActivity | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -87,7 +88,9 @@ function claude(store: Store, repos: Repo[], campaigns: Campaign[]): AgentView[]
   ];
 }
 
-export function buildState(store: Store, config: Config, views: string[], now: number): State {
+export function buildState(
+  store: Store, config: Config, views: string[], now: number, activity: JobActivity | null = null,
+): State {
   const repos = store.listRepos();
   const campaigns = repos.flatMap((repo) => store.listCampaigns(repo.id));
   const posts = store.listPosts();
@@ -183,7 +186,8 @@ export function buildState(store: Store, config: Config, views: string[], now: n
     platforms,
     today,
     views,
-    humanizer: Boolean(config.humanizer.command || config.humanizer.url),
+    humanizer: Boolean(config.humanizer.command || config.humanizer.url || config.humanizer.tinker),
     now,
+    activity,
   };
 }

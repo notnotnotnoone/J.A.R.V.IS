@@ -251,7 +251,7 @@ test('enqueueJob returns the existing job when the same one is queued or running
   const pitchJob = store.enqueueJob('pitch', repo.id, null);
   assert.deepEqual(pitchJob, {
     id: pitchJob.id, kind: 'pitch', repoId: repo.id, campaignId: null,
-    status: 'queued', error: null, createdAt: 1000, finishedAt: null,
+    pitchStyle: null, status: 'queued', error: null, createdAt: 1000, finishedAt: null,
   });
   assert.deepEqual(store.enqueueJob('pitch', repo.id, null), pitchJob);
   assert.notEqual(store.enqueueJob('draft', repo.id, campaign.id).id, pitchJob.id);
